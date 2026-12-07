@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import MobileAuthHeader from '@/components/auth/MobileAuthHeader';
 import { buildBackendUrl, loadPlatformSettings, type PlatformSettings } from '@/lib/backend';
+import { validatePasswordStrength } from '@/lib/password-policy';
 import { useAuthStore } from '@/store/auth.store';
 
 const vendorTermsVersion = 'sl-stay-vendor-terms-2026-10';
@@ -39,6 +40,7 @@ export default function RegisterVendorScreen() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [hasViewedPaymentDoc, setHasViewedPaymentDoc] = useState(false);
   const [platformSettings, setPlatformSettings] = useState<PlatformSettings | null>(null);
@@ -56,8 +58,17 @@ export default function RegisterVendorScreen() {
   const submit = async () => {
     setError(null);
 
-    if (!businessName.trim() || !fullName.trim() || !email.trim() || !password.trim()) {
+    if (!businessName.trim() || !fullName.trim() || !email.trim() || !password || !confirmPassword) {
       setError('Please complete all fields.');
+      return;
+    }
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      setError(`Your password is not strong enough. ${passwordError}`);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('The passwords do not match.');
       return;
     }
     if (!acceptedTerms || !hasViewedPaymentDoc) {
@@ -148,10 +159,22 @@ export default function RegisterVendorScreen() {
           value={password}
           onChangeText={setPassword}
           secureTextEntry
-          placeholder="Create a password"
+          autoComplete="new-password"
+          placeholder="At least 8 characters, including a symbol"
           placeholderTextColor="#94A3B8"
           style={styles.input}
         />
+        <Text style={styles.label}>Confirm password</Text>
+        <TextInput
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          secureTextEntry
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          placeholderTextColor="#94A3B8"
+          style={styles.input}
+        />
+        <Text style={styles.passwordHint}>Use uppercase and lowercase letters, a number, and a symbol.</Text>
 
         <Text style={styles.sectionTitle}>Documents required for verification</Text>
         <Text style={styles.helper}>After verifying your email, upload your National ID or passport, hotel/property document, and government business registration document.</Text>
@@ -315,6 +338,12 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 12,
     lineHeight: 18,
+  },
+  passwordHint: {
+    marginTop: -6,
+    marginBottom: 12,
+    color: '#64748B',
+    fontSize: 12,
   },
   policyCard: {
     overflow: 'hidden',

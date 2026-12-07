@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { loadAdminOverview, type AdminOverview } from '@/services/admin';
 import WalletControls from '@/components/finance/WalletControls';
+import DashboardBarChart from '@/components/dashboard/DashboardBarChart';
 
 const formatDate = (value: string) => new Date(value).toLocaleString();
 
@@ -125,6 +126,32 @@ export default function AdminDashboardScreen() {
                 <Text style={styles.metricLabel}>{metric.label}</Text>
               </View>
             ))}
+          </View>
+
+          <View style={styles.chartSection}>
+            <View>
+              <Text style={styles.sectionTitle}>At a glance</Text>
+              <Text style={styles.sectionSubtitle}>Booking volume and current status mix</Text>
+            </View>
+            <View style={[styles.detailGrid, compact && styles.detailGridCompact]}>
+              <DashboardBarChart
+                title="Booking activity"
+                subtitle="New bookings · last 6 months"
+                data={overview.bookingTrend}
+                color="#4B5563"
+              />
+              <DashboardBarChart
+                title="Booking status"
+                subtitle="All-time booking pipeline"
+                data={overview.bookingStatusBreakdown.map((point) => ({
+                  ...point,
+                  color: point.label === 'Pending' ? '#D68B35'
+                    : point.label === 'Cancelled' || point.label === 'No-show' ? '#C05A55'
+                      : point.label === 'Checked out' ? '#148B92' : '#6B7280',
+                }))}
+                color="#6B7280"
+              />
+            </View>
           </View>
 
           <View style={[styles.detailGrid, compact && styles.detailGridCompact]}>
@@ -256,6 +283,9 @@ const styles = StyleSheet.create({
   containerCompact: {
     padding: 16,
     gap: 17,
+  },
+  chartSection: {
+    gap: 12,
   },
   welcomeCard: {
     minHeight: 153,

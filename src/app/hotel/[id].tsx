@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Image, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Animated, Image, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { invalidateCached, loadCached } from '@/lib/query-cache';
 import HotelDetailSkeleton from '@/components/skeletons/HotelDetailSkeleton';
@@ -51,11 +52,11 @@ export default function HotelDetailsScreen() {
   const [activeSection, setActiveSection] = useState('overview');
   const [heroIndex, setHeroIndex] = useState(0);
   const showSkeleton = useDelayedLoading(loading);
-  const contentScrollRef = useRef<ScrollView | null>(null);
+  const contentScrollRef = useRef<ScrollViewInstance | null>(null);
   const sectionPositions = useRef<Record<string, number>>({});
   const heroIndexRef = useRef(0);
-  const heroOpacity = useRef(new Animated.Value(1)).current;
-  const heroTranslateX = useRef(new Animated.Value(0)).current;
+  const [heroOpacity] = useState(() => new Animated.Value(1));
+  const [heroTranslateX] = useState(() => new Animated.Value(0));
   const hotelPhotos = useMemo(() => [...new Set([hotel?.cover_image, ...(hotel?.images ?? [])]
     .filter((image): image is string => typeof image === 'string' && image.trim().length > 0))], [hotel?.cover_image, hotel?.images]);
 
@@ -92,6 +93,8 @@ export default function HotelDetailsScreen() {
         }, 20000, true);
 
         if (!active) return;
+        heroIndexRef.current = 0;
+        setHeroIndex(0);
         setHotel(data);
 
         if (userId && data) {
@@ -136,11 +139,6 @@ export default function HotelDetailsScreen() {
       controller.abort();
     };
   }, [hotelId, reloadKey, userId]));
-
-  useEffect(() => {
-    heroIndexRef.current = 0;
-    setHeroIndex(0);
-  }, [hotelId]);
 
   useEffect(() => {
     if (hotelPhotos.length < 2 || gallery) {
@@ -911,7 +909,11 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   heroImage: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     width: '100%',
     height: '100%',
   },

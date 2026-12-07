@@ -93,10 +93,13 @@ function RoleSidebarLayout({ brand, description, items, showSignOut = false }: R
   useEffect(() => {
     let active = true;
     if (!userId || !showWallet) {
-      setWalletBalance(null);
       return () => { active = false; };
     }
-    void supabase.rpc('get_my_wallet_summary').then(({ data, error }) => {
+    void supabase.rpc('get_my_wallet_summary').then((response: {
+      data: { available_balance?: number | string }[] | null;
+      error: { message: string } | null;
+    }) => {
+      const { data, error } = response;
       if (!active) return;
       if (error) {
         setWalletBalance(null);

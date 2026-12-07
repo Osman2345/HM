@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import HotelMap from '@/components/HotelMap';
 import { supabase } from '@/lib/supabase';
@@ -34,8 +34,101 @@ const defaultRegion: MapRegion = {
 };
 
 const resolveLocationName = (
-  addresses: Array<{ city?: string | null; district?: string | null; subregion?: string | null; region?: string | null }> = [],
+  addresses: { city?: string | null; district?: string | null; subregion?: string | null; region?: string | null }[] = [],
 ) => addresses[0]?.city || addresses[0]?.district || addresses[0]?.subregion || addresses[0]?.region || 'Current area';
+
+const isValidCoordinate = (latitude: number | null, longitude: number | null) =>
+  latitude != null &&
+  longitude != null &&
+  Number.isFinite(latitude) &&
+  Number.isFinite(longitude) &&
+  latitude >= -90 &&
+  latitude <= 90 &&
+  longitude >= -180 &&
+  longitude <= 180;
+
+const geocodeHotel = async (hotel: HotelRow): Promise<Pick<HotelRow, 'latitude' | 'longitude'> | null> => {
+  const addressParts = [
+    hotel.name,
+    hotel.location,
+    hotel.city,
+    hotel.country || 'Sierra Leone',
+  ].filter((part, index, parts): part is string =>
+    Boolean(part?.trim()) && parts.findIndex((candidate) => candidate?.trim().toLowerCase() === part?.trim().toLowerCase()) === index
+  );
+  const address = addressParts.join(', ');
+  const fallbackAddress = [hotel.name, hotel.city, hotel.country || 'Sierra Leone'].join(', ');
+
+  if (Platform.OS === 'web') {
+    for (const query of [address, fallbackAddress]) {
+      try {
+        const url = new URL('https://nominatim.openstreetmap.org/search');
+        url.searchParams.set('format', 'jsonv2');
+        url.searchParams.set('limit', '1');
+        url.searchParams.set('q', query);
+        url.searchParams.set('countrycodes', 'sl');
+
+        const response = await fetch(url.toString(), {
+          headers: {
+            Accept: 'application/json',
+            'Accept-Language': 'en',
+          },
+        });
+        if (!response.ok) continue;
+
+        const results = await response.json() as { lat?: string; lon?: string }[];
+        const latitude = Number(results[0]?.lat);
+        const longitude = Number(results[0]?.lon);
+        if (isValidCoordinate(latitude, longitude)) {
+          return { latitude, longitude };
+        }
+      } catch {
+        // Try the shorter fallback address, then skip geocoding for this hotel.
+      }
+    }
+
+    return null;
+  }
+
+  for (const query of [address, fallbackAddress]) {
+    try {
+      const results = await Location.geocodeAsync(query);
+      const latitude = results[0]?.latitude;
+      const longitude = results[0]?.longitude;
+      if (isValidCoordinate(latitude, longitude)) {
+        return { latitude, longitude };
+      }
+    } catch {
+      // Try the shorter fallback address, then skip geocoding for this hotel.
+    }
+  }
+
+  return null;
+};
+
+const resolveHotelCoordinates = async (hotels: HotelRow[]): Promise<HotelRow[]> =>
+  Promise.all(hotels.map(async (hotel) => {
+    if (isValidCoordinate(hotel.latitude, hotel.longitude)) {
+      return hotel;
+    }
+
+    const resolved = await geocodeHotel(hotel);
+    if (!resolved) {
+      return hotel;
+    }
+
+    void supabase
+      .from('hotels')
+      .update({ latitude: resolved.latitude, longitude: resolved.longitude })
+      .eq('id', hotel.id)
+      .then(({ error }: { error: { message: string } | null }) => {
+        if (error) {
+          console.warn('Unable to save resolved hotel coordinates:', error.message);
+        }
+      });
+
+    return { ...hotel, ...resolved };
+  }));
 
 export default function MapScreen() {
   const router = useRouter();
@@ -77,13 +170,14 @@ export default function MapScreen() {
           return;
         }
 
-        setHotels([selected]);
-        setSelectedHotel(selected);
-        setUserCity(selected.city || 'Selected hotel');
-        if (selected.latitude != null && selected.longitude != null) {
+        const [resolvedSelected] = await resolveHotelCoordinates([selected]);
+        setHotels([resolvedSelected]);
+        setSelectedHotel(resolvedSelected);
+        setUserCity(resolvedSelected.city || 'Selected hotel');
+        if (resolvedSelected.latitude != null && resolvedSelected.longitude != null) {
           setRegion({
-            latitude: selected.latitude,
-            longitude: selected.longitude,
+            latitude: resolvedSelected.latitude,
+            longitude: resolvedSelected.longitude,
             latitudeDelta: 0.12,
             longitudeDelta: 0.12,
           });
@@ -115,11 +209,12 @@ export default function MapScreen() {
       }
 
       const nearbyHotels = (nearbyQuery.data ?? []) as HotelRow[];
-      const finalHotels = nearbyHotels.length > 0 ? nearbyHotels : ((await supabase
+      const matchingHotels = nearbyHotels.length > 0 ? nearbyHotels : ((await supabase
         .from('hotels')
         .select('id, name, city, location, country, latitude, longitude, rating, cover_image, description')
         .eq('approval_status', 'approved')
         .limit(12)).data ?? []) as HotelRow[];
+      const finalHotels = await resolveHotelCoordinates(matchingHotels);
 
       if (!active) {
         return;
@@ -221,17 +316,6 @@ export default function MapScreen() {
     };
   }, [hotelId]));
 
-  useEffect(() => {
-    if (selectedHotel && selectedHotel.latitude != null && selectedHotel.longitude != null) {
-      setRegion({
-        latitude: selectedHotel.latitude,
-        longitude: selectedHotel.longitude,
-        latitudeDelta: 0.12,
-        longitudeDelta: 0.12,
-      });
-    }
-  }, [selectedHotel]);
-
   const summaryText = useMemo(() => {
     if (loading) return hotelId ? 'Loading hotel location' : 'Finding hotels near you';
     if (error) return 'Map unavailable';
@@ -239,6 +323,18 @@ export default function MapScreen() {
   }, [error, hotelId, loading, userCity]);
 
   const mapHotels = hotels.filter((hotel) => hotel.latitude != null && hotel.longitude != null);
+
+  const selectHotel = (hotel: HotelRow) => {
+    setSelectedHotel(hotel);
+    if (hotel.latitude != null && hotel.longitude != null) {
+      setRegion({
+        latitude: hotel.latitude,
+        longitude: hotel.longitude,
+        latitudeDelta: 0.12,
+        longitudeDelta: 0.12,
+      });
+    }
+  };
 
   const openDirections = async (hotel: HotelRow) => {
     const latitude = Number(hotel.latitude);
@@ -281,7 +377,7 @@ export default function MapScreen() {
           onRegionChange={setRegion}
           onSelectHotel={(mapHotel) => {
             const selected = hotels.find((hotel) => hotel.id === mapHotel.id);
-            if (selected) setSelectedHotel(selected);
+            if (selected) selectHotel(selected);
           }}
         />
       </View>
@@ -293,7 +389,7 @@ export default function MapScreen() {
             <TouchableOpacity
               key={hotel.id}
               style={[styles.hotelCard, selectedHotel?.id === hotel.id && styles.hotelCardSelected]}
-              onPress={() => setSelectedHotel(hotel)}
+              onPress={() => selectHotel(hotel)}
             >
               <View style={styles.hotelTextWrap}>
                 <Text style={styles.hotelName}>{hotel.name}</Text>
@@ -381,7 +477,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   mapCard: {
-    height: 260,
+    height: Platform.OS === 'web' ? 520 : 360,
     borderRadius: 22,
     overflow: 'hidden',
     borderWidth: 1,

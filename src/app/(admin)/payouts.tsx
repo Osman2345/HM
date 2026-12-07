@@ -2,6 +2,9 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/auth.store';
+import { archiveRecords, loadArchivedRecordIds } from '@/lib/record-archive';
+import { confirmDestructiveAction } from '@/lib/confirm-destructive-action';
 
 interface AdminPayout {
   id: string;
@@ -28,31 +31,44 @@ const formatMoney = (value: number) =>
   }).format(Number(value) || 0);
 
 export default function AdminPayoutsScreen() {
+  const userId = useAuthStore((state) => state.session?.user.id ?? null);
   const [payouts, setPayouts] = useState<AdminPayout[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [archivingPayouts, setArchivingPayouts] = useState(false);
 
   const loadPayouts = useCallback(async (pull = false) => {
+    if (!userId) {
+      setPayouts([]);
+      setError('Sign in again to view payout history.');
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     if (pull) setRefreshing(true);
     else setLoading(true);
     setError(null);
 
-    const { data, error: fetchError } = await supabase
-      .from('transactions')
-      .select('id, hotel_id, booking_id, total_amount, amount, commission_amount, hotel_payout_amount, type, note, released_at, vendor_payout_status, created_at, hotels(name), bookings(is_test)')
-      .order('created_at', { ascending: false })
-      .limit(200);
-
-    if (fetchError) {
-      setError(fetchError.message);
-    } else {
-      setPayouts((data ?? []) as AdminPayout[]);
+    try {
+      const [{ data, error: fetchError }, archivedIds] = await Promise.all([
+        supabase
+          .from('transactions')
+          .select('id, hotel_id, booking_id, total_amount, amount, commission_amount, hotel_payout_amount, type, note, released_at, vendor_payout_status, created_at, hotels(name), bookings(is_test)')
+          .order('created_at', { ascending: false })
+          .limit(200),
+        loadArchivedRecordIds(userId, 'payout'),
+      ]);
+      if (fetchError) throw fetchError;
+      setPayouts(((data ?? []) as AdminPayout[]).filter((payout) => !archivedIds.has(payout.id)));
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : 'Unable to load payout records.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
-    setLoading(false);
-    setRefreshing(false);
-  }, []);
+  }, [userId]);
 
   const markPayoutPaid = async (transactionId: string) => {
     setBusyId(transactionId);
@@ -71,6 +87,30 @@ export default function AdminPayoutsScreen() {
     setBusyId(null);
   };
 
+  const clearPayoutHistory = () => {
+    if (!userId || payouts.length === 0 || archivingPayouts || busyId) return;
+    const payoutIds = payouts.map((payout) => payout.id);
+    confirmDestructiveAction(
+      'Clear payout history?',
+      'These payout entries will be hidden from your admin list only. Financial records will be retained.',
+      'Clear history',
+      () => {
+        void (async () => {
+          setArchivingPayouts(true);
+          setError(null);
+          try {
+            await archiveRecords(userId, 'payout', payoutIds);
+            setPayouts((current) => current.filter((payout) => !payoutIds.includes(payout.id)));
+          } catch (caughtError) {
+            setError(caughtError instanceof Error ? caughtError.message : 'Unable to clear payout history.');
+          } finally {
+            setArchivingPayouts(false);
+          }
+        })();
+      },
+    );
+  };
+
   useFocusEffect(useCallback(() => {
     void loadPayouts();
   }, [loadPayouts]));
@@ -80,7 +120,19 @@ export default function AdminPayoutsScreen() {
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadPayouts(true)} />}
     >
-      <Text style={styles.heading}>Payout history</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.heading}>Payout history</Text>
+        {payouts.length > 0 ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.clearButton}
+            onPress={clearPayoutHistory}
+            disabled={archivingPayouts || Boolean(busyId)}
+          >
+            <Text style={styles.clearButtonText}>{archivingPayouts ? 'Clearing…' : 'Clear history'}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
       <Text style={styles.subtitle}>Booking commission and vendor shares from the platform transaction ledger.</Text>
       {loading ? <Text style={styles.state}>Loading payout records…</Text> : null}
       {error ? (
@@ -125,7 +177,10 @@ export default function AdminPayoutsScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: 20, gap: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   heading: { fontSize: 24, fontWeight: '800', color: '#1F2937' },
+  clearButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, backgroundColor: '#FEF3F2' },
+  clearButtonText: { color: '#B42318', fontSize: 11, fontWeight: '800' },
   subtitle: { marginTop: -6, color: '#64748B', fontSize: 12, lineHeight: 18 },
   card: { padding: 15, gap: 6, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 13 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

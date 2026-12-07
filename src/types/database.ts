@@ -49,7 +49,9 @@ export interface BookingRow {
   hotel_id: string | null;
   room_type: string | null;
   check_in: string;
+  check_in_time: string | null;
   check_out: string;
+  check_out_time: string | null;
   guests: number;
   rooms: number;
   total_price: number;
@@ -79,6 +81,13 @@ export interface NotificationRow {
   vendor_terms_version: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface RecordArchiveRow {
+  user_id: string;
+  record_type: 'notification' | 'customer_booking' | 'vendor_booking' | 'admin_booking' | 'payout';
+  record_id: string;
+  archived_at: string;
 }
 
 export interface FavoriteRow {
@@ -329,6 +338,11 @@ export interface Database {
         Insert: Partial<NotificationRow>;
         Update: Partial<NotificationRow>;
       };
+      record_archives: {
+        Row: RecordArchiveRow;
+        Insert: Partial<RecordArchiveRow>;
+        Update: Partial<RecordArchiveRow>;
+      };
       payments: {
         Row: PaymentRow;
         Insert: Partial<PaymentRow>;
@@ -425,6 +439,13 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      check_hotel_name_available: {
+        Args: {
+          p_name: string;
+          p_exclude_hotel_id?: string | null;
+        };
+        Returns: boolean;
+      };
       get_room_availability: {
         Args: {
           p_hotel_id: string;
@@ -464,6 +485,20 @@ export interface Database {
         };
         Returns: BookingRow;
       };
+      create_booking_with_times: {
+        Args: {
+          p_hotel_id: string;
+          p_room_type: string;
+          p_check_in: string;
+          p_check_out: string;
+          p_guests: number;
+          p_rooms: number;
+          p_check_in_time: string;
+          p_check_out_time: string;
+          p_payment_method?: 'monime' | 'pay_at_hotel';
+        };
+        Returns: BookingRow;
+      };
       set_booking_status: {
         Args: {
           p_booking_id: string;
@@ -492,6 +527,15 @@ export interface Database {
       get_vendor_booking_contact: {
         Args: { p_booking_id: string };
         Returns: { guest_name: string; guest_phone: string | null }[];
+      };
+      get_vendor_booking_contacts: {
+        Args: { p_booking_ids: string[] };
+        Returns: {
+          booking_id: string;
+          guest_name: string;
+          guest_phone: string | null;
+          guest_email: string;
+        }[];
       };
       admin_financial_overview: {
         Args: Record<string, never>;

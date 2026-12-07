@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import MobileAuthHeader from '@/components/auth/MobileAuthHeader';
 import MobileAuthHero from '@/components/auth/MobileAuthHero';
+import { validatePasswordStrength } from '@/lib/password-policy';
 import { useAuthStore } from '@/store/auth.store';
 
 export default function RegisterScreen() {
@@ -13,6 +14,7 @@ export default function RegisterScreen() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,16 +22,21 @@ export default function RegisterScreen() {
     setError(null);
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (!fullName.trim() || !normalizedEmail || !password) {
-      setError('Please enter your full name, email, and password.');
+    if (!fullName.trim() || !normalizedEmail || !password || !confirmPassword) {
+      setError('Please complete all fields.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError('Enter a valid email address.');
       return;
     }
-    if (password.length < 6) {
-      setError('Your password must be at least six characters.');
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      setError(`Your password is not strong enough. ${passwordError}`);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('The passwords do not match.');
       return;
     }
 
@@ -97,10 +104,21 @@ export default function RegisterScreen() {
           onChangeText={setPassword}
           secureTextEntry
           autoComplete="new-password"
-          placeholder="At least 6 characters"
+          placeholder="At least 8 characters, including a symbol"
           placeholderTextColor="#94A3B8"
           style={StyleSheet.flatten([styles.input, Platform.OS !== 'web' && styles.mobileInput])}
         />
+        <Text style={styles.label}>Confirm password</Text>
+        <TextInput
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          secureTextEntry
+          autoComplete="new-password"
+          placeholder="Re-enter your password"
+          placeholderTextColor="#94A3B8"
+          style={StyleSheet.flatten([styles.input, Platform.OS !== 'web' && styles.mobileInput])}
+        />
+        <Text style={styles.passwordHint}>Use uppercase and lowercase letters, a number, and a symbol.</Text>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
         <TouchableOpacity
@@ -218,6 +236,12 @@ const styles = StyleSheet.create({
     color: '#526974',
     fontWeight: '600',
     marginBottom: 6,
+  },
+  passwordHint: {
+    marginTop: -7,
+    marginBottom: 12,
+    color: '#64748B',
+    fontSize: 12,
   },
   error: {
     color: '#DC2626',

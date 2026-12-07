@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -332,15 +333,21 @@ export default function VendorHotelEditorScreen() {
     const cleanLocation = location.trim();
     const cleanCity = city.trim();
     const cleanCountry = country.trim();
-    const latitudeValue = Number(latitude);
-    const longitudeValue = Number(longitude);
+    const hasLatitude = latitude.trim().length > 0;
+    const hasLongitude = longitude.trim().length > 0;
+    let latitudeValue = Number(latitude);
+    let longitudeValue = Number(longitude);
 
     if (!cleanName || !cleanDescription || !cleanLocation || !cleanCity || !cleanCountry) {
       setError('Complete the property name, description, address, city, and country.');
       return;
     }
-    if (!Number.isFinite(latitudeValue) || latitudeValue < -90 || latitudeValue > 90
-      || !Number.isFinite(longitudeValue) || longitudeValue < -180 || longitudeValue > 180) {
+    if (hasLatitude !== hasLongitude) {
+      setError('Enter both latitude and longitude, or leave both coordinates blank to locate the hotel automatically.');
+      return;
+    }
+    if (hasLatitude && (!Number.isFinite(latitudeValue) || latitudeValue < -90 || latitudeValue > 90
+      || !Number.isFinite(longitudeValue) || longitudeValue < -180 || longitudeValue > 180)) {
       setError('Enter a valid latitude (-90 to 90) and longitude (-180 to 180).');
       return;
     }
@@ -382,6 +389,56 @@ export default function VendorHotelEditorScreen() {
     setBusy(true);
     let uploaded: UploadedImages = { urls: [], paths: [] };
     try {
+      const { data: nameAvailable, error: nameCheckError } = await supabase.rpc('check_hotel_name_available', {
+        p_name: cleanName,
+        p_exclude_hotel_id: hotelId ?? null,
+      });
+      if (nameCheckError) throw nameCheckError;
+      if (!nameAvailable) {
+        setError('A hotel with this name is already registered. Please use a different property name.');
+        return;
+      }
+
+      if (!hasLatitude) {
+        const address = [cleanName, cleanLocation, cleanCity, cleanCountry].join(', ');
+        let resolved: { latitude: number; longitude: number } | null = null;
+
+        if (Platform.OS === 'web') {
+          const url = new URL('https://nominatim.openstreetmap.org/search');
+          url.searchParams.set('format', 'jsonv2');
+          url.searchParams.set('limit', '1');
+          url.searchParams.set('q', address);
+          url.searchParams.set('countrycodes', 'sl');
+          const response = await fetch(url.toString(), {
+            headers: { Accept: 'application/json', 'Accept-Language': 'en' },
+          });
+          if (response.ok) {
+            const results = await response.json() as { lat?: string; lon?: string }[];
+            const geocodedLatitude = Number(results[0]?.lat);
+            const geocodedLongitude = Number(results[0]?.lon);
+            if (Number.isFinite(geocodedLatitude) && Number.isFinite(geocodedLongitude)) {
+              resolved = { latitude: geocodedLatitude, longitude: geocodedLongitude };
+            }
+          }
+        } else {
+          const results = await Location.geocodeAsync(address);
+          if (results[0]) {
+            resolved = {
+              latitude: results[0].latitude,
+              longitude: results[0].longitude,
+            };
+          }
+        }
+
+        if (!resolved) {
+          setError('The hotel location could not be found. Enter latitude and longitude manually.');
+          setBusy(false);
+          return;
+        }
+        latitudeValue = resolved.latitude;
+        longitudeValue = resolved.longitude;
+      }
+
       const roomPhotos = rooms.flatMap((room) => room.newImages);
       const allNewPhotos = [...newPhotos, ...roomPhotos];
       uploaded = await uploadListingImages(userId, allNewPhotos);
@@ -540,13 +597,13 @@ export default function VendorHotelEditorScreen() {
                   <Field label="Country *" value={country} onChangeText={setCountry} placeholder="Sierra Leone" />
                 </View>
               </View>
-              <Text style={styles.fieldHint}>Coordinates help guests find you on the map.</Text>
+              <Text style={styles.fieldHint}>Coordinates are optional. The system will locate the hotel from its name, address, and city.</Text>
               <View style={styles.formRow}>
                 <View style={styles.formHalf}>
-                  <Field label="Latitude *" value={latitude} onChangeText={setLatitude} placeholder="8.4657" keyboardType="decimal-pad" />
+                  <Field label="Latitude" value={latitude} onChangeText={setLatitude} placeholder="8.4657" keyboardType="decimal-pad" />
                 </View>
                 <View style={styles.formHalf}>
-                  <Field label="Longitude *" value={longitude} onChangeText={setLongitude} placeholder="-13.2317" keyboardType="decimal-pad" />
+                  <Field label="Longitude" value={longitude} onChangeText={setLongitude} placeholder="-13.2317" keyboardType="decimal-pad" />
                 </View>
               </View>
               <Field

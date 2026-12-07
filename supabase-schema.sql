@@ -95,7 +95,8 @@ create table public.payments (
   payment_method text not null,
   provider_reference text,
   provider_session_id text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
 create unique index if not exists payments_provider_session_id_uidx
@@ -130,6 +131,14 @@ create table public.notifications (
   message text not null,
   read boolean not null default false,
   created_at timestamptz not null default now()
+);
+
+create table if not exists public.record_archives (
+  user_id uuid not null references public.users(id) on delete cascade,
+  record_type text not null check (record_type in ('notification', 'customer_booking', 'vendor_booking', 'admin_booking', 'payout')),
+  record_id uuid not null,
+  archived_at timestamptz not null default now(),
+  primary key (user_id, record_type, record_id)
 );
 
 create table if not exists public.push_tokens (
@@ -227,6 +236,7 @@ alter table public.favorites enable row level security;
 alter table public.reviews enable row level security;
 alter table public.payments enable row level security;
 alter table public.notifications enable row level security;
+alter table public.record_archives enable row level security;
 alter table public.push_tokens enable row level security;
 
 create policy "users read own or admin" on public.users for select using (id = auth.uid() or public.is_admin());
@@ -263,6 +273,7 @@ create policy "payments read own or admin" on public.payments for select using (
 create policy "payments admin write" on public.payments for all using (public.is_admin()) with check (public.is_admin());
 
 create policy "notifications own or admin" on public.notifications for all using (user_id = auth.uid() or public.is_admin()) with check (user_id = auth.uid() or public.is_admin());
+create policy "record_archives_manage_own" on public.record_archives for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "push tokens own" on public.push_tokens for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 insert into storage.buckets (id, name, public) values ('hotel-images', 'hotel-images', true) on conflict (id) do nothing;

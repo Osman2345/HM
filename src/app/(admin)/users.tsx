@@ -5,7 +5,7 @@ import { AdminTable, AdminTableCell, AdminTableHeader, AdminTableRow, adminTable
 import type { UserRole } from '@/types/database';
 
 const roles: UserRole[] = ['user', 'vendor', 'admin'];
-const roleFilters: Array<'all' | UserRole> = ['all', 'user', 'vendor', 'admin'];
+const roleFilters: ('all' | UserRole)[] = ['all', 'user', 'vendor', 'admin'];
 
 export default function AdminUsersScreen() {
   const [users, setUsers] = useState<AdminUser[]>([]);

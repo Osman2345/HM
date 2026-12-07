@@ -5,6 +5,8 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/auth.store';
 import { getCached, invalidateCached, loadCached } from '@/lib/query-cache';
+import { archiveRecords, loadArchivedRecordIds } from '@/lib/record-archive';
+import { confirmDestructiveAction } from '@/lib/confirm-destructive-action';
 
 type NotificationRow = {
   id: string;
@@ -20,6 +22,7 @@ export default function NotificationsScreen() {
   const session = useAuthStore((state: { session: { user: { id: string } } | null }) => state.session);
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const userId = session?.user?.id;
 
@@ -36,14 +39,17 @@ export default function NotificationsScreen() {
     setError(null);
     try {
       const data = await loadCached(cacheKey, async () => {
-        const { data: rows, error: fetchError } = await supabase
-          .from('notifications')
-          .select('id, title, message, read, booking_id, created_at')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
-          .limit(100);
+        const [{ data: rows, error: fetchError }, archivedIds] = await Promise.all([
+          supabase
+            .from('notifications')
+            .select('id, title, message, read, booking_id, created_at')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(100),
+          loadArchivedRecordIds(userId, 'notification'),
+        ]);
         if (fetchError) throw fetchError;
-        return (rows ?? []) as NotificationRow[];
+        return ((rows ?? []) as NotificationRow[]).filter((row: NotificationRow) => !archivedIds.has(row.id));
       }, 15000, forceRefresh);
       setItems(data);
     } catch (caughtError) {
@@ -120,6 +126,30 @@ export default function NotificationsScreen() {
     setItems((current) => current.map((item) => ({ ...item, read: true })));
   };
 
+  const clearNotifications = () => {
+    if (!userId || items.length === 0 || archiving) return;
+    confirmDestructiveAction(
+      'Clear notifications?',
+      'These notifications will be hidden from your list. Their records will be kept.',
+      'Clear all',
+      () => {
+        void (async () => {
+          setArchiving(true);
+          setError(null);
+          try {
+            await archiveRecords(userId, 'notification', items.map((item) => item.id));
+            invalidateCached(`notifications:${userId}`);
+            setItems([]);
+          } catch (caughtError) {
+            setError(caughtError instanceof Error ? caughtError.message : 'Unable to clear notifications.');
+          } finally {
+            setArchiving(false);
+          }
+        })();
+      },
+    );
+  };
+
   const openNotification = async (item: NotificationRow) => {
     if (userId && !item.read) {
       const { error: updateError } = await supabase
@@ -166,11 +196,18 @@ export default function NotificationsScreen() {
           <Text style={styles.eyebrow}>SL STAY</Text>
           <Text style={styles.heading}>Notifications</Text>
         </View>
-        {unreadCount > 0 ? (
-          <TouchableOpacity onPress={() => void markAllRead()} accessibilityRole="button">
-            <Text style={styles.markAll}>Mark all read</Text>
-          </TouchableOpacity>
-        ) : null}
+        <View style={styles.headerActions}>
+          {unreadCount > 0 ? (
+            <TouchableOpacity onPress={() => void markAllRead()} accessibilityRole="button">
+              <Text style={styles.markAll}>Mark all read</Text>
+            </TouchableOpacity>
+          ) : null}
+          {items.length > 0 ? (
+            <TouchableOpacity onPress={clearNotifications} accessibilityRole="button" disabled={archiving}>
+              <Text style={styles.markAll}>{archiving ? 'Clearing…' : 'Clear all'}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -251,6 +288,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   eyebrow: {
     color: '#4B5563',
     fontSize: 10,

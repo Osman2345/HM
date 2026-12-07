@@ -359,9 +359,12 @@ export const createBackendPayment = async ({ bookingId }: { bookingId: string })
     status?: string;
     pin?: string;
     reference: string;
+    mode?: string;
     authorization_url?: string;
     amount: number;
     currency: string;
+    payment_code?: string;
+    payment_code_id?: string;
   };
 };
 

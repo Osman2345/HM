@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/auth.store';
 import WalletControls from '@/components/finance/WalletControls';
 import VendorCommissionWidget from '@/components/finance/VendorCommissionWidget';
+import DashboardBarChart, { type DashboardChartPoint } from '@/components/dashboard/DashboardBarChart';
 
 type VendorHotel = {
   id: string;
@@ -40,6 +41,12 @@ type VendorTransaction = {
   bookings: { is_test: boolean } | null;
 };
 
+type VendorPayoutTrendRow = {
+  created_at: string;
+  hotel_payout_amount: number;
+  bookings: { is_test: boolean } | null;
+};
+
 const formatMoney = (amount: number) =>
   new Intl.NumberFormat('en-SL', {
     style: 'currency',
@@ -47,6 +54,44 @@ const formatMoney = (amount: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(amount) || 0);
+
+const getSixMonthStarts = () => {
+  const now = new Date();
+  return Array.from({ length: 6 }, (_, index) =>
+    new Date(now.getFullYear(), now.getMonth() - (5 - index), 1)
+  );
+};
+
+const getMonthKey = (value: string | Date) => {
+  const date = value instanceof Date ? value : new Date(value);
+  return `${date.getFullYear()}-${date.getMonth()}`;
+};
+
+const formatCompactMoney = (amount: number) => {
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)}m`;
+  if (amount >= 10_000) return `${Math.round(amount / 1_000)}k`;
+  return Math.round(amount).toLocaleString();
+};
+
+const loadVendorPayoutTrend = async (vendorId: string, start: Date): Promise<VendorPayoutTrendRow[]> => {
+  const pageSize = 1000;
+  const transactions: VendorPayoutTrendRow[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('created_at, hotel_payout_amount, bookings(is_test)')
+      .eq('vendor_id', vendorId)
+      .gte('created_at', start.toISOString())
+      .order('created_at', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+
+    const page = (data ?? []) as VendorPayoutTrendRow[];
+    transactions.push(...page);
+    if (page.length < pageSize) return transactions;
+  }
+};
 
 const metrics = [
   { key: 'bookings', label: 'Total bookings', icon: 'calendar-outline', tint: '#4B5563', background: '#EFF6FF' },
@@ -61,11 +106,14 @@ export default function VendorDashboardScreen() {
   const compact = width < 680;
   const userId = useAuthStore((state) => state.session?.user.id ?? null);
   const profileName = useAuthStore((state) => state.profile?.fullname);
+  const chartMonthStarts = useMemo(() => getSixMonthStarts(), []);
   const [hotels, setHotels] = useState<VendorHotel[]>([]);
   const [bookings, setBookings] = useState<VendorBooking[]>([]);
   const [bookingCount, setBookingCount] = useState(0);
   const [pendingBookingCount, setPendingBookingCount] = useState(0);
   const [transactions, setTransactions] = useState<VendorTransaction[]>([]);
+  const [chartBookings, setChartBookings] = useState<DashboardChartPoint[]>([]);
+  const [chartTransactions, setChartTransactions] = useState<VendorPayoutTrendRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,11 +156,14 @@ export default function VendorDashboardScreen() {
         setBookings([]);
         setBookingCount(0);
         setPendingBookingCount(0);
+        setChartBookings([]);
+        setChartTransactions([]);
         return;
       }
 
       const hotelIds = ownedHotels.map((hotel) => hotel.id);
-      const [allBookings, pendingBookings, recentBookings] = await Promise.all([
+      const chartStart = chartMonthStarts[0];
+      const [allBookings, pendingBookings, recentBookings, bookingTrend, payoutTrend] = await Promise.all([
         supabase.from('bookings').select('id', { count: 'exact', head: true }).in('hotel_id', hotelIds),
         supabase
           .from('bookings')
@@ -125,21 +176,37 @@ export default function VendorDashboardScreen() {
           .in('hotel_id', hotelIds)
           .order('created_at', { ascending: false })
           .limit(5),
+        Promise.all(chartMonthStarts.map(async (month) => {
+          const end = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+          const { count, error: countError } = await supabase
+            .from('bookings')
+            .select('id', { count: 'exact', head: true })
+            .in('hotel_id', hotelIds)
+            .gte('created_at', month.toISOString())
+            .lt('created_at', end.toISOString());
+          if (countError) throw countError;
+          return {
+            label: month.toLocaleDateString('en', { month: 'short' }),
+            value: count ?? 0,
+          };
+        })),
+        loadVendorPayoutTrend(userId, chartStart),
       ]);
       if (allBookings.error) throw allBookings.error;
       if (pendingBookings.error) throw pendingBookings.error;
       if (recentBookings.error) throw recentBookings.error;
-
       setBookingCount(allBookings.count ?? 0);
       setPendingBookingCount(pendingBookings.count ?? 0);
       setBookings((recentBookings.data ?? []) as VendorBooking[]);
+      setChartBookings(bookingTrend);
+      setChartTransactions(payoutTrend);
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : 'Unable to load your partner dashboard.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId]);
+  }, [chartMonthStarts, userId]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
@@ -157,6 +224,18 @@ export default function VendorDashboardScreen() {
     liveHotels,
     pendingHotels,
   };
+  const bookingTrend = chartBookings;
+  const payoutTrend = useMemo(() => chartMonthStarts.map((month) => {
+    const key = getMonthKey(month);
+    return {
+      label: month.toLocaleDateString('en', { month: 'short' }),
+      value: chartTransactions
+        .filter((transaction) =>
+          !transaction.bookings?.is_test && getMonthKey(transaction.created_at) === key
+        )
+        .reduce((sum, transaction) => sum + Number(transaction.hotel_payout_amount || 0), 0),
+    };
+  }), [chartMonthStarts, chartTransactions]);
 
   return (
     <ScrollView
@@ -224,6 +303,29 @@ export default function VendorDashboardScreen() {
                 <Text style={styles.metricLabel}>{metric.label}</Text>
               </View>
             ))}
+          </View>
+
+          <View style={styles.chartSection}>
+            <View>
+              <Text style={styles.sectionTitle}>Business at a glance</Text>
+              <Text style={styles.sectionSubtitle}>Bookings and recorded hotel share · last 6 months</Text>
+            </View>
+            <View style={[styles.contentGrid, compact && styles.contentGridCompact]}>
+              <DashboardBarChart
+                title="Booking activity"
+                subtitle="All booking statuses"
+                data={bookingTrend}
+                color="#4B5563"
+              />
+              <DashboardBarChart
+                title="Hotel share"
+                subtitle="Recorded amount · Leones"
+                data={payoutTrend}
+                color="#148B92"
+                formatValue={formatCompactMoney}
+              />
+            </View>
+            <Text style={styles.chartNote}>Hotel share is recorded earnings, not a confirmation that funds have been paid out.</Text>
           </View>
 
           <View style={[styles.contentGrid, compact && styles.contentGridCompact]}>
@@ -379,6 +481,15 @@ const styles = StyleSheet.create({
   containerCompact: {
     padding: 16,
     gap: 17,
+  },
+  chartSection: {
+    gap: 12,
+  },
+  chartNote: {
+    color: '#94A3B8',
+    fontSize: 10,
+    lineHeight: 15,
+    marginTop: -4,
   },
   welcomeCard: {
     minHeight: 174,

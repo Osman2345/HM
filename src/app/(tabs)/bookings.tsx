@@ -3,6 +3,7 @@ import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,8 @@ import {
 import { useAuthStore } from '@/store/auth.store';
 import { supabase } from '@/lib/supabase';
 import { getCached, invalidateCached, loadCached } from '@/lib/query-cache';
+import { archiveRecords, loadArchivedRecordIds } from '@/lib/record-archive';
+import { confirmDestructiveAction } from '@/lib/confirm-destructive-action';
 
 type BookingRow = {
   id: string;
@@ -23,7 +26,9 @@ type BookingRow = {
   voucher_code: string | null;
   total_price: number;
   check_in: string;
+  check_in_time: string | null;
   check_out: string;
+  check_out_time: string | null;
   created_at: string;
   hotels: { name: string; city: string } | null;
 };
@@ -74,6 +79,7 @@ export default function BookingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>('active');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [archivingCancelled, setArchivingCancelled] = useState(false);
 
   const loadBookings = useCallback(async (pull = false) => {
     const cacheKey = `bookings:${userId ?? ''}`;
@@ -90,13 +96,16 @@ export default function BookingsScreen() {
 
     try {
       const data = await loadCached(cacheKey, async () => {
-        const { data: rows, error: fetchError } = await supabase
-          .from('bookings')
-          .select('id, hotel_id, booking_status, payment_status, payment_method, voucher_code, total_price, check_in, check_out, created_at, hotels(name, city)')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
+        const [{ data: rows, error: fetchError }, archivedIds] = await Promise.all([
+          supabase
+            .from('bookings')
+            .select('id, hotel_id, booking_status, payment_status, payment_method, voucher_code, total_price, check_in, check_in_time, check_out, check_out_time, created_at, hotels(name, city)')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false }),
+          loadArchivedRecordIds(userId, 'customer_booking'),
+        ]);
         if (fetchError) throw fetchError;
-        return (rows ?? []) as BookingRow[];
+        return ((rows ?? []) as BookingRow[]).filter((row: BookingRow) => !archivedIds.has(row.id));
       }, 20000, pull);
       setBookings(data);
     } catch (caughtError) {
@@ -116,41 +125,82 @@ export default function BookingsScreen() {
     void loadBookings();
   }, [loadBookings]));
 
+  const performCancellation = async (booking: BookingRow) => {
+    setCancellingId(booking.id);
+    setError(null);
+    try {
+      const { error: cancelError } = await supabase.rpc('cancel_guest_booking', {
+        p_booking_id: booking.id,
+      });
+      if (cancelError) throw cancelError;
+
+      setBookings((current) => current.map((item) =>
+        item.id === booking.id ? { ...item, booking_status: 'cancelled' } : item,
+      ));
+      invalidateCached(`bookings:${userId ?? ''}`);
+      setActiveTab('cancelled');
+      void loadBookings(true);
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError, 'Unable to cancel this booking.'));
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
   const cancelBooking = (booking: BookingRow) => {
+    const message = 'This will cancel your reservation and release the room for other guests.';
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined') {
+        setError('Booking cancellation is unavailable in this browser context.');
+        return;
+      }
+      if (window.confirm(`Cancel this booking?\n\n${message}`)) {
+        void performCancellation(booking);
+      }
+      return;
+    }
+
     Alert.alert(
       'Cancel this booking?',
-      'This will cancel your reservation and release the room for other guests.',
+      message,
       [
         { text: 'Keep booking', style: 'cancel' },
         {
           text: 'Cancel booking',
           style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setCancellingId(booking.id);
-              setError(null);
-              try {
-                const { error: cancelError } = await supabase.rpc('cancel_guest_booking', {
-                  p_booking_id: booking.id,
-                });
-                if (cancelError) throw cancelError;
-
-                setBookings((current) => current.map((item) =>
-                  item.id === booking.id ? { ...item, booking_status: 'cancelled' } : item,
-                ));
-                invalidateCached(`bookings:${userId ?? ''}`);
-                setActiveTab('cancelled');
-                void loadBookings(true);
-              } catch (caughtError) {
-                setError(getErrorMessage(caughtError, 'Unable to cancel this booking.'));
-              } finally {
-                setCancellingId(null);
-              }
-            })();
-          },
+          onPress: () => void performCancellation(booking),
         },
       ],
       { cancelable: true },
+    );
+  };
+
+  const clearCancelledBookings = () => {
+    if (!userId || archivingCancelled) return;
+    const cancelledIds = bookings
+      .filter((booking) => booking.booking_status === 'cancelled')
+      .map((booking) => booking.id);
+    if (cancelledIds.length === 0) return;
+
+    confirmDestructiveAction(
+      'Clear cancelled bookings?',
+      'These bookings will be hidden from your list. Their records will be kept.',
+      'Clear cancelled',
+      () => {
+        void (async () => {
+          setArchivingCancelled(true);
+          setError(null);
+          try {
+            await archiveRecords(userId, 'customer_booking', cancelledIds);
+            invalidateCached(`bookings:${userId}`);
+            setBookings((current) => current.filter((booking) => !cancelledIds.includes(booking.id)));
+          } catch (caughtError) {
+            setError(getErrorMessage(caughtError, 'Unable to clear cancelled bookings.'));
+          } finally {
+            setArchivingCancelled(false);
+          }
+        })();
+      },
     );
   };
 
@@ -290,14 +340,26 @@ export default function BookingsScreen() {
                   {visibleBookings.length} reservation{visibleBookings.length === 1 ? '' : 's'}
                 </Text>
               </View>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={styles.exploreButton}
-                onPress={() => router.push('/search')}
-              >
-                <Ionicons name="add" size={16} color="#4B5563" />
-                <Text style={styles.exploreButtonText}>Find a stay</Text>
-              </TouchableOpacity>
+              <View style={styles.listActions}>
+                {activeTab === 'cancelled' ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.clearButton}
+                    onPress={clearCancelledBookings}
+                    disabled={archivingCancelled}
+                  >
+                    <Text style={styles.clearButtonText}>{archivingCancelled ? 'Clearing…' : 'Clear cancelled'}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.exploreButton}
+                  onPress={() => router.push('/search')}
+                >
+                  <Ionicons name="add" size={16} color="#4B5563" />
+                  <Text style={styles.exploreButtonText}>Find a stay</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {visibleBookings.map((booking) => {
@@ -326,7 +388,7 @@ export default function BookingsScreen() {
                               styles.statusText,
                               cancelled ? styles.cancelledText : styles.confirmedText,
                             ]}>
-                              {booking.booking_status}
+                              {booking.booking_status.replaceAll('_', ' ')}
                             </Text>
                           </View>
                         </View>
@@ -335,7 +397,10 @@ export default function BookingsScreen() {
                         </Text>
                         <View style={styles.dateRow}>
                           <Ionicons name="calendar-outline" size={14} color="#4B5563" />
-                          <Text style={styles.dateText}>{formatDate(booking.check_in)} – {formatDate(booking.check_out)}</Text>
+                          <Text style={styles.dateText}>
+                            {formatDate(booking.check_in)} {booking.check_in_time?.slice(0, 5) ?? ''}
+                            {' – '}{formatDate(booking.check_out)} {booking.check_out_time?.slice(0, 5) ?? ''}
+                          </Text>
                         </View>
                         <View style={styles.bookingFooter}>
                           <View style={[styles.paymentBadge, paid ? styles.paidBadge : styles.unpaidBadge]}>
@@ -628,6 +693,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 2,
   },
+  listActions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   listTitle: {
     color: '#1F2937',
     fontSize: 15,
@@ -652,6 +718,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
+  clearButton: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 9, backgroundColor: '#FEF3F2' },
+  clearButtonText: { color: '#B42318', fontSize: 10, fontWeight: '800' },
   bookingCard: {
     borderWidth: 1,
     borderColor: '#E5E7EB',

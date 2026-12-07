@@ -25,7 +25,7 @@ app.get('/', (_req, res) => {
   });
 });
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/status', (_req, res) => {
   res.json({ status: 'OK', uptime: process.uptime() });
 });
 
@@ -388,19 +388,16 @@ app.post('/api/ai/recommend', async (req, res) => {
   try {
     return res.json(await getRecommendations(query));
   } catch (error) {
-    if (error?.code === 'AI_NOT_CONFIGURED') {
-      return res.status(503).json({
-        error: 'AI service not configured',
-        recommendations: [],
-      });
-    }
     if (error?.code === 'HOTEL_DATABASE_NOT_CONFIGURED') {
       return res.status(503).json({
         error: 'Hotel search database not configured',
         recommendations: [],
       });
     }
-    console.error('Unable to generate hotel recommendations.');
+    console.error('Unable to generate hotel recommendations.', {
+      code: error?.code,
+      message: error?.message,
+    });
     return res.status(502).json({
       error: 'AI search is temporarily unavailable.',
       recommendations: [],
@@ -545,7 +542,35 @@ const getPaymentBySessionId = async (sessionId) => {
 
 const getMonimeCheckoutState = async (payment) => {
   if (!payment.provider_session_id) {
-    throw new Error('Monime checkout session is not available for verification yet');
+    throw new Error('Monime payment session is not available for verification yet');
+  }
+
+  const { mode, currency } = getMonimeConfig();
+  if (mode === 'TEST') {
+    const monimePayload = await monimeRequest(
+      `payment-codes/${encodeURIComponent(payment.provider_session_id)}`,
+    );
+    const paymentCode = monimePayload?.result;
+    if (paymentCode?.id !== payment.provider_session_id) {
+      throw new Error('Monime payment code did not match this payment');
+    }
+    if (paymentCode.reference !== payment.provider_reference) {
+      throw new Error('Monime payment reference did not match this booking');
+    }
+    const providerStatus = String(paymentCode.status ?? '').toLowerCase();
+    const codeAmount = paymentCode.amount;
+    if (
+      String(codeAmount?.currency ?? '').toUpperCase() !== currency
+      || Number(codeAmount?.value) !== Math.round(Number(payment.amount) * 100)
+    ) {
+      throw new Error('Monime payment code amount or currency is invalid');
+    }
+    if (providerStatus === 'completed') return { paymentStatus: 'paid', providerStatus };
+    if (['cancelled', 'expired'].includes(providerStatus)) return { paymentStatus: 'failed', providerStatus };
+    if (!['pending', 'processing'].includes(providerStatus)) {
+      throw new Error(`Unsupported Monime payment code status: ${providerStatus || 'unknown'}`);
+    }
+    return { paymentStatus: 'pending', providerStatus };
   }
 
   const monimePayload = await monimeRequest(
@@ -1019,20 +1044,10 @@ app.post('/api/payments/create', async (req, res) => {
     if (booking.payment_method !== 'monime') {
       return res.status(409).json({ ok: false, error: 'This booking is set to pay at the hotel.' });
     }
-    const isTestToken = process.env.MONIME_ACCESS_TOKEN?.startsWith('mon_test_') === true;
-    const canRecoverFailedTestBooking = isTestToken
-      && booking.payment_status === 'failed'
-      && booking.booking_status === 'cancelled';
-    if (
-      ['cancelled', 'completed', 'checked_out', 'no_show'].includes(booking.booking_status)
-      && !canRecoverFailedTestBooking
-    ) {
+    if (['cancelled', 'completed', 'checked_out', 'no_show'].includes(booking.booking_status)) {
       return res.status(409).json({ ok: false, error: 'Payment is not available for this booking' });
     }
-    if (
-      (booking.payment_status === 'failed' || booking.payment_status === 'refunded')
-      && !canRecoverFailedTestBooking
-    ) {
+    if (booking.payment_status === 'failed' || booking.payment_status === 'refunded') {
       return res.status(409).json({ ok: false, error: 'This booking hold was released after payment failed. Create a new booking to check availability again.' });
     }
 
@@ -1046,35 +1061,8 @@ app.post('/api/payments/create', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Booking amount must be greater than zero' });
     }
 
-    if (isTestToken) {
-      // Test tokens cannot use Checkout Sessions; live tokens continue through the real Monime checkout below.
-      const reference = await supabaseAdminRequest('rpc/prepare_monime_test_payment', {
-        method: 'POST',
-        body: {
-          p_booking_id: booking.id,
-          p_user_id: user.id,
-          p_reference: crypto.randomUUID(),
-        },
-      });
-
-      return res.status(201).json(
-        createResponse('Test payment simulation ready', {
-          success: true,
-          simulated: true,
-          status: 'pending_test',
-          amount,
-          currency: 'SLE',
-          pin: '1234',
-          bookingId: booking.id,
-          reference,
-          provider: 'monime',
-          mode: 'TEST',
-        }),
-      );
-    }
-
     const provider = 'monime';
-    const { currency } = getMonimeConfig();
+    const { currency, mode } = getMonimeConfig();
     const reference = crypto.randomUUID();
     let authorizationUrl;
 
@@ -1115,6 +1103,46 @@ app.post('/api/payments/create', async (req, res) => {
         url.searchParams.set('status', status);
         return url.toString();
       };
+      if (mode === 'TEST') {
+        const codeResponse = await monimeRequest('payment-codes', {
+          method: 'POST',
+          idempotencyKey: reference,
+          body: {
+            mode: 'one_time',
+            name: `Hotel booking ${booking.id.slice(0, 8)}`,
+            enable: true,
+            duration: '15m',
+            reference,
+            amount: {
+              currency,
+              value: Math.round(amount * 100),
+            },
+            metadata: {
+              bookingId: booking.id,
+              environment: 'test',
+            },
+          },
+        });
+        const paymentCode = codeResponse?.result;
+        if (typeof paymentCode?.id !== 'string' || typeof paymentCode?.ussdCode !== 'string') {
+          throw new Error('Monime did not return a test payment code');
+        }
+        await updateProviderSessionId(reference, paymentCode.id);
+        return res.status(201).json(
+          createResponse('Monime test payment code initialized', {
+            success: true,
+            amount,
+            currency,
+            bookingId: booking.id,
+            reference,
+            provider,
+            mode,
+            payment_code: paymentCode.ussdCode,
+            payment_code_id: paymentCode.id,
+          }),
+        );
+      }
+
       const sessionResponse = await monimeRequest('checkout-sessions', {
         method: 'POST',
         idempotencyKey: reference,
@@ -1211,68 +1239,6 @@ app.post('/api/payments/verify', async (req, res) => {
       ok: false,
       error: error instanceof Error ? error.message : 'Unable to load payment',
     });
-  }
-
-  const isTestToken = process.env.MONIME_ACCESS_TOKEN?.startsWith('mon_test_') === true;
-  const amount = Number(booking.total_price);
-  const isSimulatedTestPayment = payment.payment_method === 'monime'
-    && isTestToken
-    && booking.is_test
-    && Number.isFinite(amount)
-    && amount > 0
-    && Number(payment.amount) === amount
-    && !payment.provider_session_id;
-  if (isSimulatedTestPayment) {
-    if (payment.status === 'paid' && booking.payment_status === 'paid') {
-      return res.json(
-        createResponse('Test payment simulation was already confirmed', {
-          success: true,
-          verified: true,
-          simulated: true,
-          data: { reference, status: 'success', amount, currency: 'SLE' },
-        }),
-      );
-    }
-    if (payment.status !== 'pending' || booking.payment_status !== 'pending') {
-      return res.status(409).json({ ok: false, error: 'This TEST payment is no longer pending.' });
-    }
-    if (req.body?.pin !== '1234') {
-      return res.status(400).json({ ok: false, error: 'Enter the TEST PIN 1234 to simulate payment.' });
-    }
-    const testMethod = req.body?.method;
-    const testPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
-    if (!['orange', 'afri'].includes(testMethod) || !/^[0-9+]{8,18}$/.test(testPhone)) {
-      return res.status(400).json({
-        ok: false,
-        error: 'Choose Orange Money or Afrimoney and enter a valid TEST phone number.',
-      });
-    }
-
-    try {
-      await updatePaymentStatus(reference, 'paid', { method: testMethod, phone: testPhone });
-    } catch (error) {
-      console.error('Unable to record simulated Monime payment:', error);
-      return res.status(500).json({
-        ok: false,
-        error: error instanceof Error ? error.message : 'Unable to record simulated payment',
-      });
-    }
-
-    return res.json(
-      createResponse('Test payment simulated successfully', {
-        success: true,
-        verified: true,
-        simulated: true,
-        data: {
-          reference,
-          status: 'success',
-          amount,
-          currency: 'SLE',
-          method: testMethod,
-          phone: testPhone,
-        },
-      }),
-    );
   }
 
   if (payment.payment_method === 'monime') {

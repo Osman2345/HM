@@ -145,7 +145,9 @@ export default function WalletControls() {
       {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
       <Text style={styles.helper}>Transfers are requested here and marked paid by an admin after the mobile-money transfer is completed.</Text>
 
-      <Modal visible={dialog !== null} transparent animationType="fade" onRequestClose={() => !busy && setDialog(null)}>
+      <Modal visible={dialog !== null} transparent animationType="fade" onRequestClose={() => {
+        if (!busy) setDialog(null);
+      }}>
         <View style={styles.modalBackdrop}>
           <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
             <View style={styles.modalCard}>

@@ -63,7 +63,9 @@ export interface AdminBooking {
   user_id: string | null;
   hotel_id: string | null;
   check_in: string;
+  check_in_time: string | null;
   check_out: string;
+  check_out_time: string | null;
   guests: number;
   rooms: number;
   total_price: number;
@@ -74,8 +76,9 @@ export interface AdminBooking {
   payment_type: 'orange_money' | 'afrimoney' | 'pay_at_hotel';
   commission: number;
   commission_status: 'paid' | 'unpaid' | 'not_applicable';
+  voucher_code: string | null;
   created_at: string;
-  users: { fullname: string | null; email: string } | null;
+  users: { fullname: string | null; email: string; phone: string | null } | null;
   hotels: { name: string } | null;
   transaction?: { status: string; vendor_payout_status: string } | null;
 }
@@ -99,6 +102,8 @@ export interface AdminOverview {
   commissionEarned: number;
   vendorPayouts: number;
   suspiciousNoShows: number;
+  bookingTrend: { label: string; value: number }[];
+  bookingStatusBreakdown: { label: string; value: number }[];
   activity: AdminActivity[];
 }
 
@@ -147,7 +152,41 @@ const countRows = async (
   return count ?? 0;
 };
 
+const countBookingsInRange = async (start: Date, end: Date) => {
+  const { count, error } = await supabase
+    .from('bookings')
+    .select('id', { count: 'exact', head: true })
+    .gte('created_at', start.toISOString())
+    .lt('created_at', end.toISOString());
+  if (error) {
+    throw new Error(error.message);
+  }
+  return count ?? 0;
+};
+
+const getDashboardMonths = () => {
+  const now = new Date();
+  return Array.from({ length: 6 }, (_, index) => {
+    const start = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() - (4 - index), 1);
+    return {
+      label: start.toLocaleDateString('en', { month: 'short' }),
+      start,
+      end,
+    };
+  });
+};
+
 export const loadAdminOverview = async (): Promise<AdminOverview> => {
+  const months = getDashboardMonths();
+  const statuses = [
+    { key: 'pending', label: 'Pending' },
+    { key: 'confirmed', label: 'Confirmed' },
+    { key: 'completed', label: 'Completed' },
+    { key: 'checked_out', label: 'Checked out' },
+    { key: 'cancelled', label: 'Cancelled' },
+    { key: 'no_show', label: 'No-show' },
+  ] as const;
   const [users, vendors, approvedVendors, pendingVendors, hotels, pendingHotels, bookings, financialOverview, noShowEvents, notifications, recentBookings] =
     await Promise.all([
       countRows('users'),
@@ -170,6 +209,16 @@ export const loadAdminOverview = async (): Promise<AdminOverview> => {
         .order('created_at', { ascending: false })
         .limit(8),
     ]);
+  const [bookingTrend, bookingStatusBreakdown] = await Promise.all([
+    Promise.all(months.map(async ({ label, start, end }) => ({
+      label,
+      value: await countBookingsInRange(start, end),
+    }))),
+    Promise.all(statuses.map(async ({ key, label }) => ({
+      label,
+      value: await countRows('bookings', [['booking_status', key]]),
+    }))),
+  ]);
 
   const notificationRows = throwIfError(notifications.data ?? [], notifications.error) as {
     id: string;
@@ -220,6 +269,8 @@ export const loadAdminOverview = async (): Promise<AdminOverview> => {
     commissionEarned: Number(financialRows[0]?.total_commission ?? 0),
     vendorPayouts: Number(financialRows[0]?.total_vendor_payouts ?? 0),
     suspiciousNoShows: noShowEvents.count ?? 0,
+    bookingTrend,
+    bookingStatusBreakdown,
     activity,
   };
 };
@@ -303,7 +354,7 @@ export const updateAdminUser = async (
 export const loadAdminBookings = async (status: BookingStatus | 'all' | 'unpaid_commissions'): Promise<AdminBooking[]> => {
   let query = supabase
     .from('bookings')
-    .select('id, user_id, hotel_id, check_in, check_out, guests, rooms, total_price, payment_status, booking_status, is_test, payment_method, payment_type, commission, commission_status, created_at, users(fullname, email), hotels(name)')
+    .select('id, user_id, hotel_id, check_in, check_in_time, check_out, check_out_time, guests, rooms, total_price, payment_status, booking_status, is_test, payment_method, payment_type, commission, commission_status, voucher_code, created_at, users(fullname, email, phone), hotels(name)')
     .order('created_at', { ascending: false })
     .limit(200);
   if (status === 'unpaid_commissions') {
@@ -338,7 +389,7 @@ export const loadAdminReport = async (periodDays: number): Promise<AdminReport> 
   const [bookings, transactions, withdrawals, users] = await Promise.all([
     supabase
       .from('bookings')
-      .select('id, user_id, hotel_id, check_in, check_out, guests, rooms, total_price, payment_status, booking_status, is_test, payment_method, payment_type, commission, commission_status, created_at, users(fullname, email), hotels(name)')
+      .select('id, user_id, hotel_id, check_in, check_in_time, check_out, check_out_time, guests, rooms, total_price, payment_status, booking_status, is_test, payment_method, payment_type, commission, commission_status, voucher_code, created_at, users(fullname, email, phone), hotels(name)')
       .gte('created_at', since)
       .order('created_at', { ascending: false }),
     supabase

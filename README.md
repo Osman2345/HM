@@ -74,9 +74,11 @@ action.
 
 ## Booking notifications and payments
 
-Apply every Supabase migration in `supabase/migrations` in order. This includes
-`0006_monime_checkout_sessions.sql`, which stores Monime's checkout session ID
-for server-side payment verification, and
+Apply every Supabase migration in `supabase/migrations` in order.
+`0046_unique_hotel_names.sql` prevents vendors from registering the same hotel
+name more than once, ignoring case and surrounding whitespace. Earlier
+migrations include `0006_monime_checkout_sessions.sql`, which stores Monime's
+checkout session ID for server-side payment verification, and
 `0007_vendor_hotel_management.sql`, which lets active, approved vendors publish
 new listings immediately. The database continues to enforce vendor approval
 and prevents vendor edits from changing ownership, approval status, rating, or

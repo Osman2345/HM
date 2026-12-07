@@ -45,25 +45,23 @@ export default function HotelMapWeb({
     lng: selectedLocation?.longitude ?? region.longitude,
   };
 
-  const latitudeDelta = Math.max(Math.abs(region.latitudeDelta), 0.02);
-  const longitudeDelta = Math.max(Math.abs(region.longitudeDelta), 0.02);
-  const bounds = [
-    center.lng - longitudeDelta / 2,
-    center.lat - latitudeDelta / 2,
-    center.lng + longitudeDelta / 2,
-    center.lat + latitudeDelta / 2,
-  ].join(',');
-  const mapUrl = new URL('https://www.openstreetmap.org/export/embed.html');
-  mapUrl.searchParams.set('bbox', bounds);
-  mapUrl.searchParams.set('layer', 'mapnik');
-  if (selectedLocation) {
-    mapUrl.searchParams.set('marker', `${center.lat},${center.lng}`);
-  }
+  const placeQuery = selectedLocation
+    ? [selectedLocation.name, selectedLocation.location, selectedLocation.city, 'Sierra Leone']
+        .filter((part, index, parts): part is string =>
+          Boolean(part?.trim()) &&
+          parts.findIndex((candidate) => candidate?.trim().toLowerCase() === part?.trim().toLowerCase()) === index
+        )
+        .join(', ')
+    : `${center.lat},${center.lng}`;
+  const mapUrl = new URL('https://maps.google.com/maps');
+  mapUrl.searchParams.set('q', placeQuery);
+  mapUrl.searchParams.set('z', '15');
+  mapUrl.searchParams.set('output', 'embed');
 
   return (
     <View style={styles.map}>
       {createElement('iframe', {
-        title: selectedLocation ? `Map showing ${selectedLocation.name}` : 'Map of nearby stays',
+        title: selectedLocation ? `Google map showing ${selectedLocation.name}` : 'Google map of nearby stays',
         src: mapUrl.toString(),
         loading: 'lazy',
         referrerPolicy: 'no-referrer',

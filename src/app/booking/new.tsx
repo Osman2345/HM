@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { createBackendPayment } from '@/lib/backend';
 import { invalidateCached } from '@/lib/query-cache';
 import { supabase } from '@/lib/supabase';
 
@@ -51,6 +50,19 @@ const isValidDate = (value: string) => {
   return Number.isFinite(parsed.getTime()) && formatDate(parsed) === value;
 };
 
+const isValidTime = (value: string) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(value);
+
+const normalizeTime = (value: string | null, fallback: string) => {
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(value ?? '');
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : fallback;
+};
+
+const timeToMinutes = (value: string) => {
+  if (!isValidTime(value)) return null;
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours * 60 + minutes;
+};
+
 const getNights = (checkIn: string, checkOut: string) => {
   if (!isValidDate(checkIn) || !isValidDate(checkOut) || checkOut <= checkIn) return 0;
   return Math.round((new Date(`${checkOut}T00:00:00`).getTime() - new Date(`${checkIn}T00:00:00`).getTime()) / 86400000);
@@ -64,6 +76,8 @@ export default function NewBookingScreen() {
   const preselectedRoomType = Array.isArray(params.roomType) ? params.roomType[0] : params.roomType ?? '';
   const [checkIn, setCheckIn] = useState(() => params.checkIn ?? getDateOffset(1));
   const [checkOut, setCheckOut] = useState(() => params.checkOut ?? getDateOffset(2));
+  const [checkInTime, setCheckInTime] = useState('15:00');
+  const [checkOutTime, setCheckOutTime] = useState('11:00');
   const [guests, setGuests] = useState('2');
   const [rooms, setRooms] = useState('1');
   const [hotelName, setHotelName] = useState('');
@@ -95,25 +109,17 @@ export default function NewBookingScreen() {
   const selectedAvailability = availability.find((room) => room.room_type === roomType);
   const roomCount = Number(rooms);
   const guestCount = Number(guests);
-  const standardCheckoutWindowHours = hotelCheckOutTime ? (() => {
-    const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hotelCheckOutTime);
-    if (!match) return null;
-    const [hours, minutes] = match.slice(1).map(Number);
-    return hours * 60 + minutes;
-  })() : null;
-
-  const lateCheckoutFee = (() => {
-    if (!selectedRoom || !standardCheckoutWindowHours || !nights || nights <= 1) return 0;
-
-    const selectedCheckoutMinutes = 12 * 60;
-    const hotelCheckoutMinutes = standardCheckoutWindowHours;
-    if (selectedCheckoutMinutes <= hotelCheckoutMinutes) return 0;
-
-    return Math.max(0, Math.round(selectedRoom.price_per_night * (nights - 1) * 0.15));
-  })();
+  const selectedCheckoutMinutes = timeToMinutes(checkOutTime);
+  const standardCheckoutMinutes = timeToMinutes(normalizeTime(hotelCheckOutTime, '11:00'));
+  const lateCheckoutFee = selectedRoom
+    && selectedCheckoutMinutes !== null
+    && standardCheckoutMinutes !== null
+    && selectedCheckoutMinutes > standardCheckoutMinutes
+    ? 50
+    : 0;
 
   const totalPrice = selectedRoom && Number.isInteger(roomCount) && roomCount > 0
-    ? selectedRoom.price_per_night * nights * roomCount + lateCheckoutFee * roomCount
+    ? selectedRoom.price_per_night * nights * roomCount + lateCheckoutFee
     : 0;
 
   useEffect(() => {
@@ -146,6 +152,8 @@ export default function NewBookingScreen() {
           setHotelName(data.name);
           setHotelCheckInTime(data.check_in_time ?? null);
           setHotelCheckOutTime(data.check_out_time ?? null);
+          setCheckInTime(normalizeTime(data.check_in_time, '15:00'));
+          setCheckOutTime(normalizeTime(data.check_out_time, '11:00'));
           setRoomOptions(roomsWithCapacity);
 
           const initialRoomType = roomsWithCapacity.find((room) => room.type === preselectedRoomType)?.type ?? roomsWithCapacity[0]?.type ?? '';
@@ -214,6 +222,10 @@ export default function NewBookingScreen() {
       setError('Check-in must be today or later, and check-out must be after check-in.');
       return;
     }
+    if (!isValidTime(checkInTime) || !isValidTime(checkOutTime)) {
+      setError('Enter both check-in and check-out times in HH:MM format.');
+      return;
+    }
     if (loadingAvailability || availabilityError || !selectedAvailability) {
       setError(availabilityError ?? 'Wait for room availability to finish loading before confirming.');
       return;
@@ -249,13 +261,15 @@ export default function NewBookingScreen() {
         return;
       }
 
-      const { data, error: bookingError } = await supabase.rpc('create_booking', {
+      const { data, error: bookingError } = await supabase.rpc('create_booking_with_times', {
         p_hotel_id: hotelId,
         p_room_type: roomType,
         p_check_in: checkIn,
         p_check_out: checkOut,
         p_guests: guestCount,
         p_rooms: roomCount,
+        p_check_in_time: checkInTime,
+        p_check_out_time: checkOutTime,
         p_payment_method: paymentMethod,
       });
       if (bookingError) throw bookingError;
@@ -271,28 +285,7 @@ export default function NewBookingScreen() {
         return;
       }
 
-      try {
-        const payment = await createBackendPayment({ bookingId: booking.id });
-        router.replace({
-          pathname: '/booking/[id]',
-          params: {
-            id: booking.id,
-            paymentReference: payment.reference,
-            ...(payment.authorization_url ? { authorizationUrl: payment.authorization_url } : {}),
-            ...(payment.simulated ? { simulated: 'true' } : {}),
-          },
-        });
-      } catch (paymentError) {
-        router.replace({
-          pathname: '/booking/[id]',
-          params: {
-            id: booking.id,
-            paymentSetupError: paymentError instanceof Error
-              ? `Booking saved, but payment could not be started: ${paymentError.message}`
-              : 'Payment could not be started. You can try again from the booking details.',
-          },
-        });
-      }
+      router.replace({ pathname: '/booking/[id]', params: { id: booking.id } });
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : 'Unable to create booking.');
     } finally {
@@ -366,11 +359,41 @@ export default function NewBookingScreen() {
           <Ionicons name="moon-outline" size={14} color="#4B5563" />
           <Text style={styles.nightText}>{nights} {nights === 1 ? 'night' : 'nights'}</Text>
         </View>
-        {hotelCheckInTime || hotelCheckOutTime ? (
-          <Text style={styles.inlineHint}>
-            Hotel check-in: {hotelCheckInTime ?? 'Flexible'} • Hotel check-out: {hotelCheckOutTime ?? 'Flexible'}
-          </Text>
-        ) : null}
+        <Text style={styles.inlineHint}>
+          Standard hotel check-in: {normalizeTime(hotelCheckInTime, '15:00')} • check-out: {normalizeTime(hotelCheckOutTime, '11:00')}
+        </Text>
+        <View style={styles.timeRow}>
+          <View style={styles.timeField}>
+            <Text style={styles.fieldLabel}>YOUR CHECK-IN TIME</Text>
+            <TextInput
+              accessibilityLabel="Check-in time in 24-hour HH:MM format"
+              value={checkInTime}
+              onChangeText={setCheckInTime}
+              placeholder="HH:MM"
+              maxLength={5}
+              style={styles.dateInput}
+              editable={!busy}
+              autoCapitalize="none"
+            />
+          </View>
+          <View style={styles.dateDivider} />
+          <View style={styles.timeField}>
+            <Text style={styles.fieldLabel}>YOUR CHECK-OUT TIME</Text>
+            <TextInput
+              accessibilityLabel="Check-out time in 24-hour HH:MM format"
+              value={checkOutTime}
+              onChangeText={setCheckOutTime}
+              placeholder="HH:MM"
+              maxLength={5}
+              style={styles.dateInput}
+              editable={!busy}
+              autoCapitalize="none"
+            />
+          </View>
+        </View>
+        {!isValidTime(checkInTime) || !isValidTime(checkOutTime)
+          ? <Text style={styles.inlineHint}>Enter times using the 24-hour HH:MM format.</Text>
+          : null}
         {!datesValid && (checkIn || checkOut) ? <Text style={styles.inlineHint}>Use YYYY-MM-DD. Check-out must be after check-in.</Text> : null}
       </View>
 
@@ -494,19 +517,13 @@ export default function NewBookingScreen() {
 
       {selectedRoom && nights > 0 ? (
         <View style={styles.summaryCard}>
-          {paymentMethod === 'monime' ? (
-            <>
-              <Text style={styles.summaryHeading}>Price summary</Text>
-              <View style={styles.summaryLine}><Text style={styles.summaryLabel}>Stay charge</Text><Text style={styles.summaryAmount}>Le {(selectedRoom.price_per_night * nights * roomCount).toLocaleString()}</Text></View>
-              {lateCheckoutFee > 0 ? (
-                <View style={styles.summaryLine}><Text style={styles.summaryLabel}>Late checkout fee</Text><Text style={styles.summaryAmount}>Le {lateCheckoutFee.toLocaleString()}</Text></View>
-              ) : null}
-            </>
+          <Text style={styles.summaryHeading}>Price summary</Text>
+          <View style={styles.summaryLine}><Text style={styles.summaryLabel}>Stay charge</Text><Text style={styles.summaryAmount}>Le {(selectedRoom.price_per_night * nights * roomCount).toLocaleString()}</Text></View>
+          {lateCheckoutFee > 0 ? (
+            <View style={styles.summaryLine}><Text style={styles.summaryLabel}>Late checkout fee</Text><Text style={styles.summaryAmount}>Le {lateCheckoutFee.toLocaleString()}</Text></View>
           ) : null}
           <View style={styles.summaryTotalRow}><Text style={styles.summaryTotalLabel}>Total</Text><Text style={styles.summaryTotal}>Le {totalPrice.toLocaleString()}</Text></View>
-          {paymentMethod === 'monime' ? (
-            <Text style={styles.summaryNote}>Final amount shown in Sierra Leonean leones. Any late checkout beyond the hotel’s standard time is included here.</Text>
-          ) : null}
+          <Text style={styles.summaryNote}>Final amount shown in Sierra Leonean leones. Checkout later than the hotel’s standard time adds a flat Le 50 fee.</Text>
         </View>
       ) : null}
 
@@ -515,7 +532,7 @@ export default function NewBookingScreen() {
       <TouchableOpacity
         style={[styles.confirmButton, (busy || loadingHotel || loadingAvailability || !selectedAvailability || !selectedAvailability.available_rooms) && styles.buttonDisabled]}
         onPress={() => void submit()}
-        disabled={busy || loadingHotel || loadingAvailability || !selectedAvailability || !selectedAvailability.available_rooms}
+        disabled={busy || loadingHotel || loadingAvailability || !selectedAvailability || !selectedAvailability.available_rooms || !isValidTime(checkInTime) || !isValidTime(checkOutTime)}
       >
         {busy ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name="lock-closed-outline" size={19} color="#FFFFFF" />}
         <Text style={styles.confirmButtonText}>{busy ? 'Reserving your room…' : paymentMethod === 'monime' ? 'Confirm & continue to payment' : 'Confirm pay-at-hotel booking'}</Text>
@@ -548,7 +565,9 @@ const styles = StyleSheet.create({
   paymentOptionHint: { marginTop: 3, color: '#64748B', fontSize: 11 },
   card: { padding: 16, backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#E5E7EB' },
   dateRow: { flexDirection: 'row', alignItems: 'center' },
+  timeRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16 },
   dateField: { flex: 1 },
+  timeField: { flex: 1 },
   fieldLabel: { color: '#94A3B8', letterSpacing: 1, fontSize: 9, fontWeight: '800' },
   dateInput: { paddingVertical: 9, paddingHorizontal: 0, color: '#1F2937', fontSize: 15, fontWeight: '700' },
   dateDivider: { width: 1, height: 40, backgroundColor: '#E5E7EB', marginHorizontal: 14 },

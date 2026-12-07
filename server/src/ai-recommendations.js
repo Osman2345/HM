@@ -226,11 +226,13 @@ const loadHotels = async () => {
     process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
-  const { data, error } = await supabase.rpc('search_hotels', {
-    p_limit: 100,
-    p_offset: 0,
-    p_sort: 'featured',
-  });
+  const { data, error } = await supabase
+    .from('hotels')
+    .select('id, name, description, location, city, country, rating, review_count, amenities, featured, approval_status, cover_image, policies, check_in_time, check_out_time, images, rooms')
+    .eq('approval_status', 'approved')
+    .order('featured', { ascending: false })
+    .order('rating', { ascending: false })
+    .limit(100);
   if (error) throw error;
 
   return { hotels: (data ?? []).map(normalizeHotel) };
@@ -238,28 +240,39 @@ const loadHotels = async () => {
 
 const getRecommendations = async (query) => {
   const { groqApiKey, isConfigured, model } = getAIConfig();
-
-  if (!isConfigured) {
-    const error = new Error('AI service not configured');
-    error.code = 'AI_NOT_CONFIGURED';
-    throw error;
-  }
-
   const { hotels } = await loadHotels();
   const roomContext = hotels.flatMap((hotel) => hotel.rooms.map((room) => ({
     hotel: hotel.name,
     city: hotel.city,
     room,
   })));
-  const groq = new Groq({ apiKey: groqApiKey });
-  const completion = await groq.chat.completions.create({
-    model,
-    temperature: 0.2,
-    response_format: { type: 'json_object' },
-    messages: [
-      {
-        role: 'system',
-        content: `You are SL ASK for SL STAY, Sierra Leone hotel booking.
+  const fallbackIntent = mergeQueryConstraints(getFallbackIntent(query), query);
+  const fallbackMatches = filterHotelsStrictly(hotels, fallbackIntent);
+  const roomComparisonAnswer = buildRoomComparisonAnswer(query, hotels);
+  const fallbackAnswer = roomComparisonAnswer
+    || (fallbackMatches.length
+      ? `I found ${fallbackMatches.length} hotel${fallbackMatches.length === 1 ? '' : 's'} matching ${fallbackIntent.summary}.`
+      : 'No hotel matches your description');
+
+  if (!isConfigured) {
+    return {
+      query,
+      recommendations: fallbackMatches.map((hotel) => ({ hotel })),
+      answer: fallbackAnswer,
+      message: fallbackMatches.length ? null : 'No hotel matches your description',
+    };
+  }
+
+  try {
+    const groq = new Groq({ apiKey: groqApiKey });
+    const completion = await groq.chat.completions.create({
+      model,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content: `You are SL ASK for SL STAY, Sierra Leone hotel booking.
 You have access to hotels AND their rooms.
 When user asks about rooms, compare them by price, bed type, capacity, and amenities.
 Always answer in Leones (Le).
@@ -270,25 +283,33 @@ Use only the supplied hotel and room data for factual claims. The room data is s
 
 Also parse search constraints: detect Sierra Leone locations; explicit minPrice and maxPrice; cheap means below 300, budget below 500, luxury above 1000; detect AC, wifi, pool, parking, breakfast, kitchen, beach, and gym; detect cheap, luxury, family, business, romantic, or beachfront vibes.
 Return only a JSON object with location (string or null), minPrice (number or null), maxPrice (number or null), amenities (string array), vibe (string or null), summary (string), and answer (a concise natural-language answer to the user's question, or an empty string when no factual answer is possible).`,
-      },
-      {
-        role: 'user',
-        content: JSON.stringify({ query, hotels: hotels.map(({ id, name, city, location }) => ({ id, name, city, location })), rooms: roomContext }),
-      },
-    ],
-  });
-  const content = completion.choices[0]?.message?.content;
-  if (!content) throw new Error('Groq returned an empty recommendation response.');
-  const intent = mergeQueryConstraints(parseIntent(content), query);
-  const matchingHotels = filterHotelsStrictly(hotels, intent);
-  const roomComparisonAnswer = buildRoomComparisonAnswer(query, hotels);
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({ query, hotels: hotels.map(({ id, name, city, location }) => ({ id, name, city, location })), rooms: roomContext }),
+        },
+      ],
+    });
+    const content = completion.choices[0]?.message?.content;
+    if (!content) throw new Error('Groq returned an empty recommendation response.');
+    const intent = mergeQueryConstraints(parseIntent(content), query);
+    const matchingHotels = filterHotelsStrictly(hotels, intent);
 
-  return {
-    query,
-    recommendations: matchingHotels.map((hotel) => ({ hotel })),
-    answer: roomComparisonAnswer || intent.answer || null,
-    message: matchingHotels.length ? null : 'No hotel matches your description',
-  };
+    return {
+      query,
+      recommendations: matchingHotels.map((hotel) => ({ hotel })),
+      answer: roomComparisonAnswer || intent.answer || null,
+      message: matchingHotels.length ? null : 'No hotel matches your description',
+    };
+  } catch (error) {
+    console.warn('AI provider unavailable; using hotel database search fallback.', error?.message || error);
+    return {
+      query,
+      recommendations: fallbackMatches.map((hotel) => ({ hotel })),
+      answer: fallbackAnswer,
+      message: fallbackMatches.length ? null : 'No hotel matches your description',
+    };
+  }
 };
 
 module.exports = {

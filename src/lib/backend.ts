@@ -56,6 +56,9 @@ export const createBackendAccount = async (account: {
   fullName: string;
   role: 'user' | 'vendor';
   businessName?: string;
+  phone?: string;
+  country?: string;
+  postalCode?: string;
   termsVersion?: string;
   paymentPolicyVersion?: string;
   paymentPolicyAgreed?: boolean;
@@ -200,6 +203,50 @@ export const sendVendorDecisionEmail = async (
   if (!response.ok || payload.sent !== true) {
     throw new Error(payload.error || `The account server could not send the decision email (HTTP ${response.status}).`);
   }
+};
+
+export const rejectAdminVendor = async (
+  vendorId: string,
+): Promise<{ emailSent: boolean; emailError: string | null }> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), accountRequestTimeoutMs);
+  let response: Response;
+
+  try {
+    response = await fetch(buildBackendUrl('/api/admin/vendors/reject'), {
+      method: 'POST',
+      headers: await getAuthorizationHeaders(),
+      body: JSON.stringify({ vendorId }),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('The account server did not respond within 30 seconds. The vendor account may not have been removed; refresh the vendor list before retrying.');
+    }
+    if (error instanceof TypeError) {
+      throw new Error('Cannot reach the account server. Check the server connection, then refresh the vendor list before retrying.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const responseText = await response.text();
+  let payload: { ok?: boolean; deleted?: boolean; emailSent?: boolean; emailError?: string; error?: string } = {};
+  try {
+    payload = responseText ? JSON.parse(responseText) as typeof payload : {};
+  } catch {
+    throw new Error(`The account server returned an unreadable response (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok || payload.ok !== true || payload.deleted !== true || typeof payload.emailSent !== 'boolean') {
+    throw new Error(payload.error || `The account server could not remove this vendor (HTTP ${response.status}).`);
+  }
+
+  return {
+    emailSent: payload.emailSent,
+    emailError: payload.emailError ?? null,
+  };
 };
 
 export interface AdminTestFundRelease {

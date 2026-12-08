@@ -213,14 +213,34 @@ app.post('/api/auth/signup', async (req, res) => {
   const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
   const role = req.body?.role === 'vendor' ? 'vendor' : 'user';
   const businessName = typeof req.body?.businessName === 'string' ? req.body.businessName.trim() : '';
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+  const country = typeof req.body?.country === 'string' ? req.body.country.trim() : '';
+  const postalCode = typeof req.body?.postalCode === 'string' ? req.body.postalCode.trim() : '';
   const termsVersion = typeof req.body?.termsVersion === 'string' ? req.body.termsVersion : '';
   const paymentPolicyVersion = typeof req.body?.paymentPolicyVersion === 'string' ? req.body.paymentPolicyVersion : '';
   const paymentPolicyAgreed = req.body?.paymentPolicyAgreed === true;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !fullName || password.length < 6) {
-    return res.status(400).json({ ok: false, error: 'Enter a valid email, full name, and password of at least six characters.' });
+  if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || !fullName
+    || password.length < 6
+    || !/^\+[1-9]\d{7,14}$/.test(phone)
+    || !/^[A-Za-z][A-Za-z .()'-]{1,79}$/.test(country)
+  ) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid email, full name, phone number, country, and password of at least six characters.' });
   }
-  if (role === 'vendor' && (!businessName || !termsVersion || !paymentPolicyVersion || !paymentPolicyAgreed)) {
-    return res.status(400).json({ ok: false, error: 'Vendor business details and acceptance of the vendor and payment policies are required.' });
+  if (
+    role === 'vendor'
+    && (
+      !businessName
+      || !/^\+[1-9]\d{7,14}$/.test(phone)
+      || !country
+      || !/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,19}$/.test(postalCode)
+      || !termsVersion
+      || !paymentPolicyVersion
+      || !paymentPolicyAgreed
+    )
+  ) {
+    return res.status(400).json({ ok: false, error: 'Enter valid vendor contact details and accept the vendor and payment policies.' });
   }
 
   const cooldownRemaining = emailCooldownRemaining(email);
@@ -231,9 +251,12 @@ app.post('/api/auth/signup', async (req, res) => {
   const userMetadata = {
     fullname: fullName,
     role,
+    phone,
+    country,
     ...(role === 'vendor'
       ? {
           business_name: businessName,
+          postal_code: postalCode,
           vendor_terms_version: termsVersion,
           vendor_terms_accepted_at: new Date().toISOString(),
           vendor_payment_policy_agreed: true,
@@ -361,6 +384,106 @@ app.post('/api/admin/vendors/decision-email', async (req, res) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unable to send the vendor decision email.';
     console.error('Unable to send vendor decision email:', message);
+    return res.status(502).json({ ok: false, error: message });
+  }
+});
+
+const listVendorStoragePaths = async (storage, bucket, folder) => {
+  const paths = [];
+  let offset = 0;
+  const pageSize = 100;
+
+  while (true) {
+    const { data, error } = await storage.from(bucket).list(folder, {
+      limit: pageSize,
+      offset,
+    });
+    if (error) throw error;
+
+    for (const entry of data ?? []) {
+      const path = `${folder}/${entry.name}`;
+      if (entry.id === null) {
+        paths.push(...await listVendorStoragePaths(storage, bucket, path));
+      } else {
+        paths.push(path);
+      }
+    }
+
+    if (!data || data.length < pageSize) break;
+    offset += pageSize;
+  }
+
+  return paths;
+};
+
+const removeVendorStorage = async (admin, vendorId) => {
+  for (const bucket of ['vendor-documents', 'hotel-images', 'profile-images']) {
+    const paths = await listVendorStoragePaths(admin.storage, bucket, vendorId);
+    for (let start = 0; start < paths.length; start += 100) {
+      const { error } = await admin.storage.from(bucket).remove(paths.slice(start, start + 100));
+      if (error) throw error;
+    }
+  }
+};
+
+app.post('/api/admin/vendors/reject', async (req, res) => {
+  const vendorId = typeof req.body?.vendorId === 'string' ? req.body.vendorId : '';
+  if (!vendorId) {
+    return res.status(400).json({ ok: false, error: 'A vendor ID is required.' });
+  }
+
+  try {
+    const adminUser = await authenticateRequest(req);
+    if (!adminUser?.id) {
+      return res.status(401).json({ ok: false, error: 'Administrator sign-in is required.' });
+    }
+
+    const adminRows = await supabaseAdminRequest(
+      `users?id=eq.${encodeURIComponent(adminUser.id)}&role=eq.admin&disabled=eq.false&select=id&limit=1`,
+    );
+    if (!adminRows?.length) {
+      return res.status(403).json({ ok: false, error: 'Administrator access is required.' });
+    }
+
+    const vendorRows = await supabaseAdminRequest(
+      `users?id=eq.${encodeURIComponent(vendorId)}&role=eq.vendor&select=id,email,fullname,business_name&limit=1`,
+    );
+    const vendor = vendorRows?.[0];
+    if (!vendor) {
+      return res.status(404).json({ ok: false, error: 'Vendor account not found.' });
+    }
+
+    const admin = getSupabaseAdminClient();
+    await removeVendorStorage(admin, vendorId);
+
+    const { error: deleteError } = await admin.auth.admin.deleteUser(vendorId);
+    if (deleteError) throw deleteError;
+
+    const remainingProfiles = await supabaseAdminRequest(
+      `users?id=eq.${encodeURIComponent(vendorId)}&select=id&limit=1`,
+    );
+    if (remainingProfiles?.length) {
+      throw new Error('The vendor Auth account was deleted, but its profile data remains in Supabase.');
+    }
+
+    let emailSent = false;
+    let emailError = null;
+    try {
+      await sendVendorDecisionEmail({
+        email: vendor.email,
+        name: vendor.fullname || vendor.business_name || '',
+        status: 'rejected',
+      });
+      emailSent = true;
+    } catch (error) {
+      emailError = error instanceof Error ? error.message : 'Unable to send the vendor rejection email.';
+      console.error('Vendor was deleted but the rejection email could not be sent:', emailError);
+    }
+
+    return res.json({ ok: true, deleted: true, emailSent, ...(emailError ? { emailError } : {}) });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unable to reject and remove this vendor.';
+    console.error('Unable to reject and remove vendor:', message);
     return res.status(502).json({ ok: false, error: message });
   }
 });
@@ -966,44 +1089,71 @@ const wrapPdfText = (value, maxLength = 88) => {
   return lines;
 };
 
-const buildVendorCommissionPdf = () => {
+const buildVendorTermsAndPoliciesPdf = () => {
   const total = 1_000_000;
   const contentLines = [
-    { text: 'Vendor Commission and Payout Policy', font: 'F2', size: 19, gap: 27 },
-    { text: 'SL Stay Partner Guide | Currency: Sierra Leonean leones (SLE)', font: 'F1', size: 10, gap: 22 },
-    { text: 'Section 1: One Platform Commission', font: 'F2', size: 12, gap: 17 },
-    { text: 'The same platform commission rules apply to every vendor and property. The administrator sets the commission as either a percentage or a fixed fee.', font: 'F1', size: 10 },
-    { text: 'The applicable rate or fee is displayed before a guest completes payment. The platform may update its rate; the rate shown at payment applies to that booking.', font: 'F1', size: 10 },
-    { text: 'Section 2: When Commission Applies', font: 'F2', size: 12, gap: 17 },
-    { text: 'Commission is recorded only for paid bookings. For a percentage rate, it is calculated from the booking total. For a fixed fee, it is deducted from the booking total, up to that total.', font: 'F1', size: 10 },
-    { text: 'Section 3: Example Calculation', font: 'F2', size: 12, gap: 17 },
-    { text: `Example only: at a 15% commission, a Le ${total.toLocaleString('en-US')} paid booking has a Le 150,000 commission and a Le 850,000 vendor share. Actual amounts depend on the rate or fee displayed for that booking.`, font: 'F1', size: 10 },
-    { text: 'Section 4: When and How You Get Paid', font: 'F2', size: 12, gap: 17 },
-    { text: 'After the guest checks out, the vendor share becomes eligible for payout. Transfers are processed manually. Earnings and withdrawal availability are shown in your vendor dashboard.', font: 'F1', size: 10 },
-    { text: 'Section 5: Keep Bookings on SL Stay', font: 'F2', size: 12, gap: 17 },
-    { text: 'Guest and vendor contact details are protected before a booking is paid or confirmed. Keep reservations and payments on SL Stay so bookings remain protected, recorded, and eligible for support.', font: 'F1', size: 10 },
+    { text: 'SL Stay Vendor Terms and Policies', font: 'F2', size: 19, gap: 10 },
+    { text: 'Partner onboarding, marketplace standards, commission, and payout guide', font: 'F1', size: 10, gap: 20 },
+    { text: '1. Vendor registration and approval', font: 'F2', size: 12, gap: 6 },
+    { text: 'Complete the vendor application with your business name, contact name, country, phone number, postal or ZIP code, business email, and password. Provide accurate information that you are authorized to submit.', font: 'F1', size: 10 },
+    { text: 'Verify your email using the code sent to your inbox. After verification, submit the requested identity, property, and business documents. These include a National ID or passport, a hotel or property document, and government business registration or licence documents.', font: 'F1', size: 10 },
+    { text: 'SL Stay reviews vendor applications and documents. Your account or property may remain pending during review; you may list and publish a property after vendor approval. SL Stay may request clarification or reject an application that is incomplete, inaccurate, or does not meet these policies.', font: 'F1', size: 10, gap: 15 },
+    { text: '2. Vendor and listing standards', font: 'F2', size: 12, gap: 6 },
+    { text: 'Provide genuine business and contact details, and keep them current. Submit valid documents and cooperate with verification.', font: 'F1', size: 10 },
+    { text: 'Describe your accommodation honestly. Keep photos, prices, room availability, amenities, policies, and check-in information accurate and up to date. Do not impersonate another property or mislead guests.', font: 'F1', size: 10 },
+    { text: 'Keep availability current, respond to booking requests promptly, and honor confirmed reservations. Communicate changes or cancellations honestly and as early as possible.', font: 'F1', size: 10 },
+    { text: 'Treat guests fairly, follow applicable laws, do not discriminate or use fake reviews, and protect guest personal and payment information.', font: 'F1', size: 10 },
+    { text: 'Keep reservations and payments on SL Stay. Guest and vendor contact details are protected before a booking is paid or confirmed. On-platform bookings remain recorded and eligible for platform support.', font: 'F1', size: 10, gap: 15 },
+    { text: '3. Booking commission', font: 'F2', size: 12, gap: 6 },
+    { text: 'The administrator sets the platform commission as a percentage or a fixed fee. The applicable rate or fee is shown before the guest completes payment. If the rate changes, the rate displayed at payment applies to that booking.', font: 'F1', size: 10 },
+    { text: 'Commission is recorded only for paid bookings. A percentage commission is calculated from the booking total. A fixed fee is deducted from the booking total, up to the amount of that total.', font: 'F1', size: 10 },
+    { text: `Example only: at a 15% commission, a SLE ${total.toLocaleString('en-US')} paid booking has a SLE 150,000 commission and a SLE 850,000 vendor share. This is an illustration, not a quoted rate; the rate or fee shown for each booking determines the actual amounts.`, font: 'F1', size: 10, gap: 15 },
+    { text: '4. Payouts', font: 'F2', size: 12, gap: 6 },
+    { text: 'After the guest checks out, the vendor share becomes eligible for payout. Transfers are processed manually. Earnings and withdrawal availability are shown in your vendor dashboard. A booking that is not paid does not earn a commission or payout under this policy.', font: 'F1', size: 10, gap: 15 },
+    { text: 'By continuing with vendor registration, you confirm that the information you provide is accurate and that you have read and agree to these Terms and Policies. These policies do not replace laws, permits, or licences that apply to your business.', font: 'F1', size: 10 },
   ];
 
+  const pages = [[]];
   let y = 744;
-  const commands = [];
   for (const line of contentLines) {
     const wrapped = wrapPdfText(line.text);
+    const lineHeight = line.size === 19 ? 24 : line.size === 12 ? 18 : 15;
+    const requiredHeight = wrapped.length * lineHeight + (line.gap ?? 0);
+    if (y - requiredHeight < 54 && pages[pages.length - 1].length > 0) {
+      pages.push([]);
+      y = 744;
+    }
+
     for (const text of wrapped) {
-      commands.push(`BT /${line.font} ${line.size} Tf 54 ${y} Td (${escapePdfText(text)}) Tj ET`);
-      y -= line.size === 19 ? 24 : line.size === 12 ? 18 : 15;
+      if (y - lineHeight < 54) {
+        pages.push([]);
+        y = 744;
+      }
+      pages[pages.length - 1].push(`BT /${line.font} ${line.size} Tf 54 ${y} Td (${escapePdfText(text)}) Tj ET`);
+      y -= lineHeight;
     }
     y -= line.gap ?? 0;
   }
 
-  const stream = `${commands.join('\n')}\n`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+    '',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
-    `<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\nstream\n${stream}endstream`,
   ];
+  const pageObjectIds = [];
+  pages.forEach((commands) => {
+    const pageObjectId = objects.length + 1;
+    const contentObjectId = pageObjectId + 1;
+    const stream = `${commands.join('\n')}\n`;
+    pageObjectIds.push(`${pageObjectId} 0 R`);
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjectId} 0 R >>`,
+      `<< /Length ${Buffer.byteLength(stream, 'ascii')} >>\nstream\n${stream}endstream`,
+    );
+  });
+  objects[1] = `<< /Type /Pages /Kids [${pageObjectIds.join(' ')}] /Count ${pages.length} >>`;
+
   let pdf = '%PDF-1.4\n';
   const offsets = [0];
   objects.forEach((object, index) => {
@@ -1017,13 +1167,17 @@ const buildVendorCommissionPdf = () => {
   return Buffer.from(pdf, 'ascii');
 };
 
-app.get(['/docs/vendor-commission-policy.pdf', '/docs/vendor-payment-system.pdf'], (_req, res) => {
+app.get([
+  '/docs/vendor-terms-and-policies.pdf',
+  '/docs/vendor-commission-policy.pdf',
+  '/docs/vendor-payment-system.pdf',
+], (_req, res) => {
   res.set({
     'Content-Type': 'application/pdf',
-    'Content-Disposition': 'inline; filename="vendor-commission-policy.pdf"',
+    'Content-Disposition': 'inline; filename="vendor-terms-and-policies.pdf"',
     'Cache-Control': 'no-store',
   });
-  return res.send(buildVendorCommissionPdf());
+  return res.send(buildVendorTermsAndPoliciesPdf());
 });
 
 app.post('/api/payments/create', async (req, res) => {

@@ -1,26 +1,29 @@
-import { Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Link } from 'expo-router';
+import { Image, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 
 export default function MobileAuthHero() {
   const { width } = useWindowDimensions();
 
   return (
-    <View pointerEvents="none" style={styles.hero}>
-      <View style={[styles.ring, styles.ringLarge, { top: -28, left: -width * 0.18 }]} />
-      <View style={[styles.ring, styles.ringMedium, { top: 13, left: -width * 0.08 }]} />
-      <View style={[styles.ring, styles.ringSmall, { top: 37, left: -width * 0.015 }]} />
-      <View style={[styles.ring, styles.ringLarge, { top: 36, right: -width * 0.52 }]} />
-      <View style={[styles.ring, styles.ringMedium, { top: 75, right: -width * 0.34 }]} />
-      <View style={[styles.brand, { top: 18 }]}>
-        <Image source={require('../../../assets/images/icon.png')} style={styles.brandIcon} accessibilityLabel="SL Stay logo" />
-        <View>
-          <Text style={styles.brandName} accessibilityLabel="SL Stay">
-            SL <Text style={styles.brandAccent}>STAY</Text>
-          </Text>
-          <Text style={styles.brandTagline}>FIND YOUR PLACE</Text>
-        </View>
-      </View>
-      <View style={[styles.whiteWave, { top: 181 }]} />
-      <View style={[styles.whiteBase, { top: 248 }]} />
+    <View pointerEvents="box-none" style={styles.hero}>
+      <View pointerEvents="none" style={[styles.ring, styles.ringLarge, { top: -28, left: -width * 0.18 }]} />
+      <View pointerEvents="none" style={[styles.ring, styles.ringMedium, { top: 13, left: -width * 0.08 }]} />
+      <View pointerEvents="none" style={[styles.ring, styles.ringSmall, { top: 37, left: -width * 0.015 }]} />
+      <View pointerEvents="none" style={[styles.ring, styles.ringLarge, { top: 36, right: -width * 0.52 }]} />
+      <View pointerEvents="none" style={[styles.ring, styles.ringMedium, { top: 75, right: -width * 0.34 }]} />
+      <Link href="/(tabs)" asChild>
+        <TouchableOpacity style={[styles.brand, { top: 18 }]} accessibilityRole="link" accessibilityLabel="SL Stay home">
+          <Image source={require('../../../assets/images/icon.png')} style={styles.brandIcon} accessibilityLabel="SL Stay logo" />
+          <View>
+            <Text style={styles.brandName}>
+              SL <Text style={styles.brandAccent}>STAY</Text>
+            </Text>
+            <Text style={styles.brandTagline}>FIND YOUR PLACE</Text>
+          </View>
+        </TouchableOpacity>
+      </Link>
+      <View pointerEvents="none" style={[styles.whiteWave, { top: 181 }]} />
+      <View pointerEvents="none" style={[styles.whiteBase, { top: 248 }]} />
     </View>
   );
 }

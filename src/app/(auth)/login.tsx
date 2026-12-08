@@ -1,6 +1,7 @@
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useRedirectAuthenticatedUser } from '@/hooks/use-redirect-authenticated-user';
 import MobileAuthHeader from '@/components/auth/MobileAuthHeader';
 import MobileAuthHero from '@/components/auth/MobileAuthHero';
 import { useAuthStore } from '@/store/auth.store';
@@ -13,6 +14,7 @@ export default function LoginScreen() {
     audience?: string | string[];
   }>();
   const bookingHotelId = typeof params.bookingHotelId === 'string' ? params.bookingHotelId : undefined;
+  const redirecting = useRedirectAuthenticatedUser(bookingHotelId);
   const vendorApplicationIncomplete = params.vendorApplicationIncomplete === 'true';
   const vendorAudience = Platform.OS === 'web' && params.audience === 'vendor';
   const signIn = useAuthStore((state) => state.signIn);
@@ -54,6 +56,10 @@ export default function LoginScreen() {
       setError(caughtError instanceof Error ? caughtError.message : 'Unable to sign in');
     }
   };
+
+  if (redirecting) {
+    return <View style={styles.redirecting}><Text style={styles.redirectingText}>Opening your account…</Text></View>;
+  }
 
   return (
     <View style={StyleSheet.flatten([styles.screen, Platform.OS !== 'web' && styles.mobileScreen])}>
@@ -154,6 +160,16 @@ const styles = StyleSheet.create({
   },
   mobileScreen: {
     backgroundColor: '#F8FAFC',
+  },
+  redirecting: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+  },
+  redirectingText: {
+    color: '#526974',
+    fontSize: 14,
   },
   mobileScroll: {
     flex: 1,

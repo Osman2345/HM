@@ -247,6 +247,8 @@ export interface Database {
           fullname: string | null;
           email: string;
           phone: string | null;
+          country: string | null;
+          postal_code: string | null;
           profile_image: string | null;
           role: UserRole;
           location: string | null;
@@ -272,6 +274,8 @@ export interface Database {
           fullname: string | null;
           email: string;
           phone: string | null;
+          country: string | null;
+          postal_code: string | null;
           profile_image: string | null;
           role: UserRole;
           location: string | null;
@@ -291,6 +295,8 @@ export interface Database {
         Update: Partial<{
           fullname: string | null;
           phone: string | null;
+          country: string | null;
+          postal_code: string | null;
           profile_image: string | null;
           role: UserRole;
           location: string | null;

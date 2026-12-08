@@ -1,8 +1,11 @@
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import CountryPhoneFields from '@/components/auth/CountryPhoneFields';
 import MobileAuthHeader from '@/components/auth/MobileAuthHeader';
 import MobileAuthHero from '@/components/auth/MobileAuthHero';
+import { useRedirectAuthenticatedUser } from '@/hooks/use-redirect-authenticated-user';
+import type { PhoneCountry } from '@/lib/phone-countries';
 import { validatePasswordStrength } from '@/lib/password-policy';
 import { useAuthStore } from '@/store/auth.store';
 
@@ -10,9 +13,13 @@ export default function RegisterScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ bookingHotelId?: string | string[] }>();
   const bookingHotelId = typeof params.bookingHotelId === 'string' ? params.bookingHotelId : undefined;
+  const redirecting = useRedirectAuthenticatedUser(bookingHotelId);
   const signUp = useAuthStore((state) => state.signUp);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [country, setCountry] = useState<PhoneCountry>({ name: 'Sierra Leone', dialCode: '+232' });
+  const [phoneCountry, setPhoneCountry] = useState<PhoneCountry>({ name: 'Sierra Leone', dialCode: '+232' });
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,8 +29,13 @@ export default function RegisterScreen() {
     setError(null);
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (!fullName.trim() || !normalizedEmail || !password || !confirmPassword) {
+    if (!fullName.trim() || !normalizedEmail || !phoneNumber || !password || !confirmPassword) {
       setError('Please complete all fields.');
+      return;
+    }
+    const fullPhoneNumber = `${phoneCountry.dialCode}${phoneNumber}`;
+    if (!/^\+[1-9]\d{7,14}$/.test(fullPhoneNumber)) {
+      setError('Enter a valid phone number with 8 to 15 digits, including the country calling code.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -42,7 +54,10 @@ export default function RegisterScreen() {
 
     setBusy(true);
     try {
-      const verification = await signUp(normalizedEmail, password, fullName.trim(), 'user');
+      const verification = await signUp(normalizedEmail, password, fullName.trim(), 'user', undefined, {
+        phone: fullPhoneNumber,
+        country: country.name,
+      });
       router.replace({
         pathname: '/(auth)/verify-email',
         params: {
@@ -59,6 +74,10 @@ export default function RegisterScreen() {
       setBusy(false);
     }
   };
+
+  if (redirecting) {
+    return <View style={styles.redirecting}><Text style={styles.redirectingText}>Opening your account…</Text></View>;
+  }
 
   return (
     <View style={StyleSheet.flatten([styles.screen, Platform.OS !== 'web' && styles.mobileScreen])}>
@@ -86,6 +105,14 @@ export default function RegisterScreen() {
           placeholder="Full name"
           placeholderTextColor="#94A3B8"
           style={StyleSheet.flatten([styles.input, Platform.OS !== 'web' && styles.mobileInput])}
+        />
+        <CountryPhoneFields
+          country={country}
+          phoneCountry={phoneCountry}
+          phoneNumber={phoneNumber}
+          onCountryChange={setCountry}
+          onPhoneCountryChange={setPhoneCountry}
+          onPhoneNumberChange={setPhoneNumber}
         />
         <Text style={styles.label}>Email</Text>
         <TextInput
@@ -164,6 +191,16 @@ const styles = StyleSheet.create({
   },
   mobileScreen: {
     backgroundColor: '#F8FAFC',
+  },
+  redirecting: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+  },
+  redirectingText: {
+    color: '#526974',
+    fontSize: 14,
   },
   mobileScroll: {
     flex: 1,

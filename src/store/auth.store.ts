@@ -28,7 +28,15 @@ interface AuthState {
     password: string,
     fullName: string,
     role?: AppRole,
-    vendorApplication?: { businessName: string; termsVersion: string; paymentPolicyVersion: string },
+    vendorApplication?: {
+      businessName: string;
+      phone: string;
+      country: string;
+      postalCode: string;
+      termsVersion: string;
+      paymentPolicyVersion: string;
+    },
+    contactDetails?: { phone: string; country: string },
   ) => Promise<{ userId: string; otpLength: number; expiresInSeconds: number }>;
   verifySignUpOtp: (email: string, token: string, type?: 'signup' | 'magiclink') => Promise<void>;
   resendSignUpOtp: (
@@ -256,7 +264,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     password: string,
     fullName: string,
     role: AppRole = 'user',
-    vendorApplication?: { businessName: string; termsVersion: string; paymentPolicyVersion: string },
+    vendorApplication?: {
+      businessName: string;
+      phone: string;
+      country: string;
+      postalCode: string;
+      termsVersion: string;
+      paymentPolicyVersion: string;
+    },
+    contactDetails?: { phone: string; country: string },
   ) => {
     set({ loading: true, error: null });
 
@@ -268,9 +284,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         password,
         fullName,
         role: safeRole,
+        ...(safeRole === 'user' && contactDetails
+          ? {
+              phone: contactDetails.phone,
+              country: contactDetails.country,
+            }
+          : {}),
         ...(safeRole === 'vendor' && vendorApplication
           ? {
               businessName: vendorApplication.businessName,
+              phone: vendorApplication.phone,
+              country: vendorApplication.country,
+              postalCode: vendorApplication.postalCode,
               termsVersion: vendorApplication.termsVersion,
               paymentPolicyVersion: vendorApplication.paymentPolicyVersion,
               paymentPolicyAgreed: true,

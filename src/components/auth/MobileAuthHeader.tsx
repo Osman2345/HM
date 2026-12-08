@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 export default function MobileAuthHeader() {
@@ -10,15 +10,19 @@ export default function MobileAuthHeader() {
       <View style={styles.webHeader}>
         <View style={styles.webAccent} />
         <View style={styles.webHeaderContent}>
-          <View style={styles.webBrandMark}>
-            <Ionicons name="bed" size={20} color="#FFFFFF" />
-          </View>
-          <View>
-            <Text style={styles.webBrand} accessibilityLabel="SL Stay">
-              SL <Text style={styles.webBrandAccent}>STAY</Text>
-            </Text>
-            <Text style={styles.webTagline}>FIND YOUR PLACE</Text>
-          </View>
+          <Link href="/(tabs)" asChild>
+            <TouchableOpacity style={styles.webBrandLink} accessibilityRole="link" accessibilityLabel="SL Stay home">
+              <View style={styles.webBrandMark}>
+                <Ionicons name="bed" size={20} color="#FFFFFF" />
+              </View>
+              <View>
+                <Text style={styles.webBrand} accessibilityLabel="SL Stay">
+                  SL <Text style={styles.webBrandAccent}>STAY</Text>
+                </Text>
+                <Text style={styles.webTagline}>FIND YOUR PLACE</Text>
+              </View>
+            </TouchableOpacity>
+          </Link>
         </View>
       </View>
     );
@@ -35,10 +39,14 @@ export default function MobileAuthHeader() {
       >
         <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
       </TouchableOpacity>
-      <Text style={styles.brand} accessibilityLabel="SL Stay">
-        <Text style={styles.brandAccent}>SL</Text>
-        <Text> STAY</Text>
-      </Text>
+      <Link href="/(tabs)" asChild>
+        <TouchableOpacity accessibilityRole="link" accessibilityLabel="SL Stay home">
+          <Text style={styles.brand}>
+            <Text style={styles.brandAccent}>SL</Text>
+            <Text> STAY</Text>
+          </Text>
+        </TouchableOpacity>
+      </Link>
     </View>
   );
 }
@@ -76,6 +84,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  webBrandLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    cursor: 'pointer',
   },
   webBrandMark: {
     width: 42,

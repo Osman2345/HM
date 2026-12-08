@@ -1,37 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Link, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import CountryPhoneFields from '@/components/auth/CountryPhoneFields';
 import MobileAuthHeader from '@/components/auth/MobileAuthHeader';
-import { buildBackendUrl, loadPlatformSettings, type PlatformSettings } from '@/lib/backend';
+import { buildBackendUrl } from '@/lib/backend';
 import { validatePasswordStrength } from '@/lib/password-policy';
+import { type PhoneCountry } from '@/lib/phone-countries';
 import { useAuthStore } from '@/store/auth.store';
 
-const vendorTermsVersion = 'sl-stay-vendor-terms-2026-10';
+const vendorTermsVersion = 'sl-stay-vendor-terms-2026-12';
 const paymentPolicyVersion = 'sl-stay-payment-policy-2026-11';
-
-const vendorRules = [
-  {
-    title: 'Provide genuine business details',
-    detail: 'Use your real name and business name, and submit a current business licence or a clear photo of it. We may verify the details before approving your vendor account.',
-  },
-  {
-    title: 'List your accommodation accurately',
-    detail: 'Use truthful descriptions, current photos, correct prices, available rooms, amenities, and check-in information. Do not impersonate another property or mislead guests.',
-  },
-  {
-    title: 'Honor confirmed reservations',
-    detail: 'Keep your availability up to date, respond to booking requests promptly, and honor accepted bookings. Communicate changes or cancellations honestly and as early as possible.',
-  },
-  {
-    title: 'Treat guests fairly and protect their information',
-    detail: 'Follow applicable laws, do not discriminate or use fake reviews, and keep guests’ personal and payment information private.',
-  },
-  {
-    title: 'Wait for verification before listing',
-    detail: 'Vendor accounts and properties may be reviewed before they become active. SL Stay may reject or suspend accounts or listings for false information or rule violations.',
-  },
-];
 
 export default function RegisterVendorScreen() {
   const router = useRouter();
@@ -39,27 +18,39 @@ export default function RegisterVendorScreen() {
   const [businessName, setBusinessName] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [country, setCountry] = useState<PhoneCountry>({ name: 'Sierra Leone', dialCode: '+232' });
+  const [phoneCountry, setPhoneCountry] = useState<PhoneCountry>({ name: 'Sierra Leone', dialCode: '+232' });
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [postalCode, setPostalCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [hasViewedPaymentDoc, setHasViewedPaymentDoc] = useState(false);
-  const [platformSettings, setPlatformSettings] = useState<PlatformSettings | null>(null);
+  const [hasViewedTermsDoc, setHasViewedTermsDoc] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void loadPlatformSettings()
-      .then((settings) => { if (active) setPlatformSettings(settings); })
-      .catch(() => { if (active) setPlatformSettings(null); });
-    return () => { active = false; };
-  }, []);
 
   const submit = async () => {
     setError(null);
 
-    if (!businessName.trim() || !fullName.trim() || !email.trim() || !password || !confirmPassword) {
+    if (
+      !businessName.trim()
+      || !fullName.trim()
+      || !email.trim()
+      || !phoneNumber
+      || !postalCode.trim()
+      || !password
+      || !confirmPassword
+    ) {
       setError('Please complete all fields.');
+      return;
+    }
+    const fullPhoneNumber = `${phoneCountry.dialCode}${phoneNumber}`;
+    if (!/^\+[1-9]\d{7,14}$/.test(fullPhoneNumber)) {
+      setError('Enter a valid phone number with 8 to 15 digits, including the country calling code.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,19}$/.test(postalCode.trim())) {
+      setError('Enter a valid postal or ZIP code using up to 20 letters, numbers, spaces, or hyphens.');
       return;
     }
     const passwordError = validatePasswordStrength(password);
@@ -71,8 +62,8 @@ export default function RegisterVendorScreen() {
       setError('The passwords do not match.');
       return;
     }
-    if (!acceptedTerms || !hasViewedPaymentDoc) {
-      setError('Open the payment policy and accept the SL Stay vendor rules and payment terms.');
+    if (!acceptedTerms || !hasViewedTermsDoc) {
+      setError('Read the Terms and Policies and confirm your agreement before continuing.');
       return;
     }
 
@@ -81,6 +72,9 @@ export default function RegisterVendorScreen() {
       const normalizedEmail = email.trim().toLowerCase();
       const verification = await signUp(normalizedEmail, password, fullName.trim(), 'vendor', {
         businessName: businessName.trim(),
+        phone: fullPhoneNumber,
+        country: country.name,
+        postalCode: postalCode.trim(),
         termsVersion: vendorTermsVersion,
         paymentPolicyVersion,
       });
@@ -112,19 +106,6 @@ export default function RegisterVendorScreen() {
         <View style={styles.brandMark}><Ionicons name="bed" size={22} color="#FFFFFF" /></View>
         <Text style={styles.eyebrow}>SL STAY PARTNERS</Text>
         <Text style={styles.title}>Create your vendor account</Text>
-        <Text style={styles.subtitle}>Tell us about your business and verify your property. Your details stay private while we review your application.</Text>
-
-        <View style={styles.explanationBox}>
-          <Text style={styles.explanationTitle}>Booking commission</Text>
-          <Text style={styles.explanationText}>
-            {platformSettings
-              ? platformSettings.commission_type === 'percentage'
-                ? `A ${platformSettings.commission_value}% platform commission applies to paid bookings.`
-                : `A flat Le ${Number(platformSettings.commission_value).toLocaleString()} platform fee applies to each paid booking.`
-              : 'The platform commission is set by the administrator and shown before each booking is paid.'}
-            {' '}Payouts are recorded after checkout and transferred manually.
-          </Text>
-        </View>
 
         <Text style={styles.label}>Business name</Text>
         <TextInput
@@ -143,6 +124,24 @@ export default function RegisterVendorScreen() {
           placeholderTextColor="#94A3B8"
           style={styles.input}
           autoCapitalize="words"
+        />
+        <CountryPhoneFields
+          country={country}
+          phoneCountry={phoneCountry}
+          phoneNumber={phoneNumber}
+          onCountryChange={setCountry}
+          onPhoneCountryChange={setPhoneCountry}
+          onPhoneNumberChange={setPhoneNumber}
+        />
+        <Text style={styles.label}>Postal / ZIP code</Text>
+        <TextInput
+          value={postalCode}
+          onChangeText={setPostalCode}
+          placeholder="Postal or ZIP code"
+          placeholderTextColor="#94A3B8"
+          style={styles.input}
+          autoCapitalize="characters"
+          maxLength={20}
         />
         <Text style={styles.label}>Business email</Text>
         <TextInput
@@ -176,49 +175,28 @@ export default function RegisterVendorScreen() {
         />
         <Text style={styles.passwordHint}>Use uppercase and lowercase letters, a number, and a symbol.</Text>
 
-        <Text style={styles.sectionTitle}>Documents required for verification</Text>
-        <Text style={styles.helper}>After verifying your email, upload your National ID or passport, hotel/property document, and government business registration document.</Text>
-
-        <Text style={styles.sectionTitle}>SL Stay vendor rules</Text>
-        <Text style={styles.helper}>Please review these requirements before you create your account.</Text>
-        <View style={styles.policyCard}>
-          <ScrollView nestedScrollEnabled style={styles.policyScroll} showsVerticalScrollIndicator>
-            {vendorRules.map((rule, index) => (
-              <View key={rule.title} style={styles.policyItem}>
-                <View style={styles.policyNumber}><Text style={styles.policyNumberText}>{index + 1}</Text></View>
-                <View style={styles.policyCopy}>
-                  <Text style={styles.policyTitle}>{rule.title}</Text>
-                  <Text style={styles.policyDetail}>{rule.detail}</Text>
-                </View>
-              </View>
-            ))}
-            <Text style={styles.policyNote}>These are the core marketplace requirements for vendor onboarding. They do not replace any laws or licences that apply to your business.</Text>
-          </ScrollView>
-        </View>
-
-        <Text style={styles.paymentPolicyPrompt}>Please read how our payment &amp; commission system works:</Text>
         <a
-          href={buildBackendUrl('/docs/vendor-commission-policy.pdf')}
+          href={buildBackendUrl('/docs/vendor-terms-and-policies.pdf')}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => setHasViewedPaymentDoc(true)}
-          style={{ color: '#4B5563', fontWeight: 800, marginTop: 6, marginBottom: 13 }}
+          onClick={() => setHasViewedTermsDoc(true)}
+          style={{ color: '#4B5563', fontWeight: 800, marginTop: 14, marginBottom: 8 }}
         >
-          View Commission Policy PDF
+          Terms and Policies
         </a>
 
         <TouchableOpacity
-          style={[styles.agreementRow, !hasViewedPaymentDoc && styles.agreementDisabled]}
-          onPress={() => hasViewedPaymentDoc && setAcceptedTerms((current) => !current)}
-          disabled={!hasViewedPaymentDoc}
+          style={[styles.agreementRow, !hasViewedTermsDoc && styles.agreementDisabled]}
+          onPress={() => hasViewedTermsDoc && setAcceptedTerms((current) => !current)}
+          disabled={!hasViewedTermsDoc}
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: acceptedTerms, disabled: !hasViewedPaymentDoc }}
-          accessibilityLabel="I have read and agree to the SL Stay vendor rules and payment policy"
+          accessibilityState={{ checked: acceptedTerms, disabled: !hasViewedTermsDoc }}
+          accessibilityLabel="I have read and agree to the SL Stay Terms and Policies"
         >
           <View style={[styles.checkbox, acceptedTerms ? styles.checkboxSelected : null]}>
             {acceptedTerms ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
           </View>
-          <Text style={styles.agreementText}>I have read and agree to the SL Stay vendor rules and payment policy, and confirm that my business information is accurate.</Text>
+          <Text style={styles.agreementText}>I have read and agree to the SL Stay Terms and Policies, and confirm that my business information is accurate.</Text>
         </TouchableOpacity>
 
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -285,13 +263,6 @@ const styles = StyleSheet.create({
     lineHeight: 33,
     fontWeight: '800',
   },
-  subtitle: {
-    marginTop: 8,
-    marginBottom: 19,
-    color: '#6B7280',
-    fontSize: 13,
-    lineHeight: 19,
-  },
   label: {
     marginBottom: 6,
     color: '#2F4655',
@@ -309,29 +280,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     fontSize: 14,
   },
-  sectionTitle: {
-    marginTop: 12,
-    color: '#1F2937',
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  explanationBox: {
-    marginTop: 4,
-    padding: 12,
-    borderRadius: 11,
-    backgroundColor: '#EFF6FF',
-  },
-  explanationTitle: {
-    color: '#1F2937',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  explanationText: {
-    marginTop: 4,
-    color: '#64748B',
-    fontSize: 11,
-    lineHeight: 16,
-  },
   helper: {
     marginTop: 5,
     marginBottom: 10,
@@ -344,64 +292,6 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     color: '#64748B',
     fontSize: 12,
-  },
-  policyCard: {
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: '#E1E8EA',
-    borderRadius: 13,
-    backgroundColor: '#FFFFFF',
-  },
-  policyScroll: {
-    maxHeight: 252,
-    paddingHorizontal: 13,
-  },
-  policyItem: {
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E8EDEF',
-  },
-  policyNumber: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F3F4F6',
-  },
-  policyNumberText: {
-    color: '#4B5563',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  policyCopy: {
-    flex: 1,
-  },
-  policyTitle: {
-    color: '#374151',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  policyDetail: {
-    marginTop: 4,
-    color: '#6D7E88',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  policyNote: {
-    paddingVertical: 12,
-    color: '#82919A',
-    fontSize: 10,
-    lineHeight: 15,
-  },
-  paymentPolicyPrompt: {
-    marginTop: 16,
-    color: '#64748B',
-    fontSize: 12,
-    lineHeight: 18,
   },
   agreementRow: {
     marginTop: 14,

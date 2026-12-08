@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { sendVendorDecisionEmail } from '@/lib/backend';
+import { rejectAdminVendor, sendVendorDecisionEmail } from '@/lib/backend';
 import { getSignedVendorDocumentUrl } from '@/lib/vendor-documents';
+import { confirmDestructiveAction } from '@/lib/confirm-destructive-action';
 import { loadAdminVendors, updateAdminUser, type AdminUser } from '@/services/admin';
 import { AdminTable, AdminTableCell, AdminTableHeader, AdminTableRow, adminTableText } from '@/components/admin/AdminTable';
 
@@ -54,9 +55,18 @@ export default function AdminVendorsScreen() {
     setError(null);
     setNotice(null);
     try {
+      if (values.vendorStatus === 'rejected') {
+        const result = await rejectAdminVendor(vendor.id);
+        await refresh(true);
+        setNotice(result.emailSent
+          ? `Vendor rejected. Their account, properties, and uploaded files were removed from Supabase; the rejection email was sent to ${vendor.email}.`
+          : `Vendor rejected and their account data was removed from Supabase, but the rejection email could not be sent. ${result.emailError ?? ''}`);
+        return;
+      }
+
       await updateAdminUser(vendor.id, values);
       let emailError: string | null = null;
-      if (values.vendorStatus === 'approved' || values.vendorStatus === 'rejected') {
+      if (values.vendorStatus === 'approved') {
         try {
           await sendVendorDecisionEmail(vendor.id, values.vendorStatus);
         } catch (caughtError) {
@@ -233,7 +243,12 @@ export default function AdminVendorsScreen() {
                         accessibilityRole="button"
                         disabled={busyId === vendor.id}
                         style={[styles.smallAction, styles.rejectAction]}
-                        onPress={() => void updateVendor(vendor, { vendorStatus: 'rejected' })}
+                        onPress={() => confirmDestructiveAction(
+                          'Reject and delete this vendor?',
+                          `This permanently deletes ${vendor.business_name || vendor.email}'s vendor account, properties, and uploaded files. Their email will be released for registration. Existing guest booking history may be retained.`,
+                          'Reject and delete',
+                          () => void updateVendor(vendor, { vendorStatus: 'rejected' }),
+                        )}
                       ><Text style={styles.rejectText}>Reject</Text></TouchableOpacity>
                     ) : null}
                     <TouchableOpacity

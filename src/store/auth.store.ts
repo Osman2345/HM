@@ -9,6 +9,10 @@ export interface AuthProfile {
   id: string;
   email: string | null;
   fullname: string | null;
+  phone: string | null;
+  country: string | null;
+  postal_code: string | null;
+  profile_image: string | null;
   role: AppRole;
   vendor_status: string | null;
   disabled: boolean;
@@ -58,6 +62,10 @@ const toProfile = (user: User): AuthProfile => ({
   id: user.id,
   email: user.email ?? null,
   fullname: user.user_metadata?.fullname ?? null,
+  phone: user.user_metadata?.phone ?? null,
+  country: user.user_metadata?.country ?? null,
+  postal_code: user.user_metadata?.postal_code ?? null,
+  profile_image: user.user_metadata?.profile_image ?? null,
   role: (user.user_metadata?.role as AppRole | undefined) ?? 'user',
   vendor_status: (user.user_metadata?.vendor_status as string | undefined) ?? null,
   disabled: false,
@@ -67,6 +75,10 @@ type PublicUserRow = {
   id: string;
   email: string;
   fullname: string | null;
+  phone: string | null;
+  country: string | null;
+  postal_code: string | null;
+  profile_image: string | null;
   role: AppRole | string;
   vendor_status: string | null;
   disabled: boolean | null;
@@ -82,7 +94,7 @@ const isExpiredAccessTokenError = (error: { code?: string; message?: string }) =
 const fetchProfile = async (userId: string): Promise<AuthProfile | null> => {
   let { data, error } = await supabase
     .from('users')
-    .select('id, email, fullname, role, vendor_status, disabled')
+    .select('id, email, fullname, phone, country, postal_code, profile_image, role, vendor_status, disabled')
     .eq('id', userId)
     .maybeSingle();
 
@@ -97,7 +109,7 @@ const fetchProfile = async (userId: string): Promise<AuthProfile | null> => {
 
     ({ data, error } = await supabase
       .from('users')
-      .select('id, email, fullname, role, vendor_status, disabled')
+      .select('id, email, fullname, phone, country, postal_code, profile_image, role, vendor_status, disabled')
       .eq('id', userId)
       .maybeSingle());
   }
@@ -116,6 +128,10 @@ const fetchProfile = async (userId: string): Promise<AuthProfile | null> => {
     id: row.id,
     email: row.email,
     fullname: row.fullname,
+    phone: row.phone,
+    country: row.country,
+    postal_code: row.postal_code,
+    profile_image: row.profile_image,
     role: (row.role as AppRole) ?? 'user',
     vendor_status: row.vendor_status ?? null,
     disabled: Boolean(row.disabled),

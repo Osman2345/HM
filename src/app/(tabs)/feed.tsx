@@ -7,6 +7,7 @@ import {
   Image,
   Modal,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -16,6 +17,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supabase } from '@/lib/supabase';
 import { useAuthStore } from '@/store/auth.store';
 import { useLanguage } from '@/i18n/LanguageProvider';
@@ -32,6 +34,7 @@ type FeedPost = {
     name: string;
     city: string;
     country: string;
+    cover_image: string | null;
     rooms: { price_per_night?: number | string }[] | null;
   } | null;
 };
@@ -60,7 +63,8 @@ const formatPrice = (rooms: FeedRoom[] | null) => {
 export default function CustomerFeedScreen() {
   const { t, language } = useLanguage();
   const userId = useAuthStore((state) => state.session?.user.id ?? null);
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [engagement, setEngagement] = useState<Record<string, PostEngagement>>({});
   const [loading, setLoading] = useState(true);
@@ -81,7 +85,7 @@ export default function CustomerFeedScreen() {
     try {
       const { data, error: postError } = await supabase
         .from('vendor_posts')
-        .select('id, vendor_id, hotel_id, vendor_name, caption, image_urls, created_at, hotels(name, city, country, rooms)')
+        .select('id, vendor_id, hotel_id, vendor_name, caption, image_urls, created_at, hotels(name, city, country, cover_image, rooms)')
         .eq('visibility', 'shown')
         .order('created_at', { ascending: false });
       if (postError) throw postError;
@@ -225,7 +229,11 @@ export default function CustomerFeedScreen() {
             return (
               <View style={styles.postCard}>
                 <View style={styles.postHeader}>
-                  <View style={styles.vendorAvatar}><Ionicons name="business" size={20} color="#FFFFFF" /></View>
+                  {post.hotels?.cover_image ? (
+                    <Image source={{ uri: post.hotels.cover_image }} style={styles.vendorAvatar} resizeMode="cover" />
+                  ) : (
+                    <View style={styles.vendorAvatar}><Ionicons name="business" size={20} color="#FFFFFF" /></View>
+                  )}
                   <View style={styles.postHeading}>
                     <Text style={styles.vendorName} numberOfLines={1}>{post.vendor_name}</Text>
                     <Text style={styles.hotelLocation} numberOfLines={2}>
@@ -299,52 +307,73 @@ export default function CustomerFeedScreen() {
       <Modal
         visible={Boolean(activeCommentPost)}
         animationType="slide"
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
         onRequestClose={() => setActiveCommentPost(null)}
       >
-        <View style={styles.commentScreen}>
-          <View style={styles.commentHeader}>
-            <Text style={styles.commentHeading}>{t('Comments')}</Text>
-            <TouchableOpacity onPress={() => setActiveCommentPost(null)} accessibilityRole="button" accessibilityLabel={t('Close comments')}>
+        <View style={styles.commentOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setActiveCommentPost(null)}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close comments')}
+          />
+          <View style={[
+            styles.commentSheet,
+            { height: Math.min(height * 0.9, 760), paddingBottom: Math.max(insets.bottom, 12) },
+          ]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.commentHeader}>
+              <Text style={styles.commentHeading}>{t('Comments')}</Text>
+              <TouchableOpacity
+                onPress={() => setActiveCommentPost(null)}
+                accessibilityRole="button"
+                accessibilityLabel={t('Close comments')}
+                hitSlop={10}
+                style={styles.commentCloseButton}
+              >
               <Ionicons name="close" size={25} color="#344054" />
-            </TouchableOpacity>
-          </View>
-          {commentsLoading ? (
-            <View style={styles.centerState}><ActivityIndicator color="#4B5563" /></View>
-          ) : (
-            <FlatList
-              data={comments}
-              keyExtractor={(comment) => comment.id}
-              contentContainerStyle={comments.length ? styles.commentsList : styles.emptyComments}
-              ListEmptyComponent={<Text style={styles.emptyBody}>{t('No comments yet')}</Text>}
-              renderItem={({ item }) => (
-                <View style={styles.commentItem}>
-                  <Text style={styles.commentAuthor}>{item.author_name}</Text>
-                  <Text style={styles.commentCopy}>{item.comment}</Text>
-                  <Text style={styles.commentTime}>{new Date(item.created_at).toLocaleString(language)}</Text>
-                </View>
-              )}
-            />
-          )}
-          {commentError ? <Text style={styles.errorBanner}>{commentError}</Text> : null}
-          <View style={styles.commentComposer}>
-            <TextInput
-              value={commentText}
-              onChangeText={setCommentText}
-              placeholder={t('Write a comment...')}
-              maxLength={1000}
-              style={styles.commentInput}
-              returnKeyType="send"
-              onSubmitEditing={() => void submitComment()}
-            />
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={t('Comment')}
-              style={[styles.sendButton, (!commentText.trim() || submittingComment) && styles.sendDisabled]}
-              onPress={() => void submitComment()}
-              disabled={!commentText.trim() || submittingComment}
-            >
-              {submittingComment ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="send" size={17} color="#FFFFFF" />}
-            </TouchableOpacity>
+              </TouchableOpacity>
+            </View>
+            {commentsLoading ? (
+              <View style={styles.centerState}><ActivityIndicator color="#4B5563" /></View>
+            ) : (
+              <FlatList
+                data={comments}
+                keyExtractor={(comment) => comment.id}
+                contentContainerStyle={comments.length ? styles.commentsList : styles.emptyComments}
+                ListEmptyComponent={<Text style={styles.emptyBody}>{t('No comments yet')}</Text>}
+                renderItem={({ item }) => (
+                  <View style={styles.commentItem}>
+                    <Text style={styles.commentAuthor}>{item.author_name}</Text>
+                    <Text style={styles.commentCopy}>{item.comment}</Text>
+                    <Text style={styles.commentTime}>{new Date(item.created_at).toLocaleString(language)}</Text>
+                  </View>
+                )}
+              />
+            )}
+            {commentError ? <Text style={styles.errorBanner}>{commentError}</Text> : null}
+            <View style={styles.commentComposer}>
+              <TextInput
+                value={commentText}
+                onChangeText={setCommentText}
+                placeholder={t('Write a comment...')}
+                maxLength={1000}
+                style={styles.commentInput}
+                returnKeyType="send"
+                onSubmitEditing={() => void submitComment()}
+              />
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={t('Comment')}
+                style={[styles.sendButton, (!commentText.trim() || submittingComment) && styles.sendDisabled]}
+                onPress={() => void submitComment()}
+                disabled={!commentText.trim() || submittingComment}
+              >
+                {submittingComment ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="send" size={17} color="#FFFFFF" />}
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -385,9 +414,12 @@ const styles = StyleSheet.create({
   emptyTitle: { color: '#17212C', fontSize: 18, fontWeight: '800' },
   emptyBody: { color: '#667085', fontSize: 14, textAlign: 'center', lineHeight: 21 },
   errorBanner: { padding: 10, color: '#B42318', backgroundColor: '#FEF3F2', fontSize: 12 },
-  commentScreen: { flex: 1, backgroundColor: '#FFFFFF' },
-  commentHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#EAECF0' },
+  commentOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(16, 24, 40, 0.45)' },
+  commentSheet: { width: '100%', maxWidth: 720, alignSelf: 'center', overflow: 'hidden', backgroundColor: '#FFFFFF', borderTopLeftRadius: 22, borderTopRightRadius: 22 },
+  sheetHandle: { width: 38, height: 4, alignSelf: 'center', marginTop: 9, marginBottom: 3, borderRadius: 2, backgroundColor: '#D0D5DD' },
+  commentHeader: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#EAECF0' },
   commentHeading: { color: '#17212C', fontSize: 18, fontWeight: '800' },
+  commentCloseButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
   commentsList: { padding: 15, gap: 13 },
   emptyComments: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
   commentItem: { padding: 12, borderRadius: 12, backgroundColor: '#F2F4F7' },

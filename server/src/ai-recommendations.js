@@ -164,8 +164,13 @@ const filterHotelsStrictly = (hotels, intent) => hotels
   })
   .map((hotel) => ({ ...hotel, price: getHotelPrice(hotel) }));
 
-const buildRoomComparisonAnswer = (query, hotels) => {
-  if (!/\b(?:difference|compare|comparison|versus|vs\.?)\b/i.test(query)) return null;
+const buildRoomComparisonAnswer = (query, hotels, userLanguage = 'en') => {
+  const comparisonTerms = {
+    en: /\b(?:difference|compare|comparison|versus|vs\.?)\b/i,
+    fr: /\b(?:différence|différences|comparer|comparaison|versus)\b/i,
+    es: /\b(?:diferencia|diferencias|comparar|comparación|versus)\b/i,
+  };
+  if (!(comparisonTerms[userLanguage] || comparisonTerms.en).test(query)) return null;
 
   const genericHotelNameParts = new Set(['hotel', 'guest', 'house', 'lodge', 'resort']);
   const hotel = hotels.find((candidate) => {
@@ -181,32 +186,96 @@ const buildRoomComparisonAnswer = (query, hotels) => {
   const matchedRooms = hotel.rooms.filter((room) => containsPhrase(query, room.name));
   if (matchedRooms.length !== 2) return null;
 
-  const formatPrice = (price) => price === null ? 'price not listed' : `Le ${price.toLocaleString('en-SL')} per night`;
-  const formatCapacity = (capacity) => capacity === null ? 'capacity not listed' : `up to ${capacity} guests`;
+  const labels = {
+    en: {
+      priceMissing: 'price not listed',
+      perNight: 'per night',
+      capacityMissing: 'capacity not listed',
+      upTo: 'up to',
+      guests: 'guests',
+      availabilityMissing: 'availability not listed',
+      room: 'room',
+      rooms: 'rooms',
+      available: 'available',
+      bedMissing: 'bed type not listed',
+      amenities: 'amenities',
+      at: 'At',
+      priceDifference: 'the nightly price differs by',
+      capacityDifference: 'capacity differs by',
+      guest: 'guest',
+      guestsPlural: 'guests',
+      short: 'In short',
+      unlisted: 'Some comparison details are not listed in the room data.',
+    },
+    fr: {
+      priceMissing: 'prix non indiqué',
+      perNight: 'par nuit',
+      capacityMissing: 'capacité non indiquée',
+      upTo: "jusqu'à",
+      guests: 'voyageurs',
+      availabilityMissing: 'disponibilité non indiquée',
+      room: 'chambre',
+      rooms: 'chambres',
+      available: 'disponible',
+      bedMissing: 'type de lit non indiqué',
+      amenities: 'équipements',
+      at: 'À',
+      priceDifference: 'le prix par nuit diffère de',
+      capacityDifference: 'la capacité diffère de',
+      guest: 'personne',
+      guestsPlural: 'personnes',
+      short: 'En bref',
+      unlisted: 'Certaines informations ne figurent pas dans les données des chambres.',
+    },
+    es: {
+      priceMissing: 'precio no indicado',
+      perNight: 'por noche',
+      capacityMissing: 'capacidad no indicada',
+      upTo: 'hasta',
+      guests: 'huéspedes',
+      availabilityMissing: 'disponibilidad no indicada',
+      room: 'habitación',
+      rooms: 'habitaciones',
+      available: 'disponibles',
+      bedMissing: 'tipo de cama no indicado',
+      amenities: 'servicios',
+      at: 'En',
+      priceDifference: 'el precio por noche cambia en',
+      capacityDifference: 'la capacidad cambia en',
+      guest: 'huésped',
+      guestsPlural: 'huéspedes',
+      short: 'En resumen',
+      unlisted: 'Algunos datos comparativos no están disponibles en la información de las habitaciones.',
+    },
+  };
+  const words = labels[userLanguage] || labels.en;
+  const formatPrice = (price) => price === null ? words.priceMissing : `Le ${price.toLocaleString('en-SL')} ${words.perNight}`;
+  const formatCapacity = (capacity) => capacity === null ? words.capacityMissing : `${words.upTo} ${capacity} ${words.guests}`;
   const formatAvailability = (count) => count === null
-    ? 'availability not listed'
-    : `${count} ${count === 1 ? 'room' : 'rooms'} available`;
+    ? words.availabilityMissing
+    : `${count} ${count === 1 ? words.room : words.rooms} ${words.available}`;
   const describeRoom = (room) => [
     `${room.name}: ${formatPrice(room.price)}`,
-    room.bed_type || 'bed type not listed',
+    room.bed_type || words.bedMissing,
     formatCapacity(room.capacity),
     formatAvailability(room.available_rooms),
-    ...(room.amenities.length ? [`amenities: ${room.amenities.join(', ')}`] : []),
+    ...(room.amenities.length ? [`${words.amenities}: ${room.amenities.join(', ')}`] : []),
   ].join('; ');
   const [first, second] = matchedRooms;
   const differences = [];
   if (first.price !== null && second.price !== null) {
-    differences.push(`the nightly price differs by Le ${Math.abs(first.price - second.price).toLocaleString('en-SL')}`);
+    differences.push(`${words.priceDifference} Le ${Math.abs(first.price - second.price).toLocaleString('en-SL')}`);
   }
   if (first.capacity !== null && second.capacity !== null) {
-    differences.push(`capacity differs by ${Math.abs(first.capacity - second.capacity)} guest${Math.abs(first.capacity - second.capacity) === 1 ? '' : 's'}`);
+    const capacityDifference = Math.abs(first.capacity - second.capacity);
+    differences.push(`${words.capacityDifference} ${capacityDifference} ${capacityDifference === 1 ? words.guest : words.guestsPlural}`);
   }
 
   return [
-    `At ${hotel.name}:`,
+    `${words.at} ${hotel.name}:`,
     describeRoom(first),
     describeRoom(second),
-    differences.length ? `In short, ${differences.join(' and ')}.` : 'Some comparison details are not listed in the room data.',
+    differences.length ? `${words.short}, ${differences.join(userLanguage === 'fr' ? ' et ' : ' and ')}.` : words.unlisted,
   ].join('\n');
 };
 
@@ -238,7 +307,7 @@ const loadHotels = async () => {
   return { hotels: (data ?? []).map(normalizeHotel) };
 };
 
-const getRecommendations = async (query) => {
+const getRecommendations = async (query, userLanguage = 'en') => {
   const { groqApiKey, isConfigured, model } = getAIConfig();
   const { hotels } = await loadHotels();
   const roomContext = hotels.flatMap((hotel) => hotel.rooms.map((room) => ({
@@ -248,18 +317,35 @@ const getRecommendations = async (query) => {
   })));
   const fallbackIntent = mergeQueryConstraints(getFallbackIntent(query), query);
   const fallbackMatches = filterHotelsStrictly(hotels, fallbackIntent);
-  const roomComparisonAnswer = buildRoomComparisonAnswer(query, hotels);
+  const roomComparisonAnswer = buildRoomComparisonAnswer(query, hotels, userLanguage);
+  const fallbackCopy = {
+    en: {
+      found: (count) => `I found ${count} hotel${count === 1 ? '' : 's'} matching your request.`,
+      none: 'No hotel matches your description.',
+    },
+    fr: {
+      found: (count) => `${count} hôtel${count === 1 ? '' : 's'} correspond${count === 1 ? '' : 'ent'} à votre recherche.`,
+      none: 'Aucun hôtel ne correspond à votre description.',
+    },
+    es: {
+      found: (count) => `${count} hotel${count === 1 ? '' : 'es'} coincide${count === 1 ? '' : 'n'} con tu búsqueda.`,
+      none: 'Ningún hotel coincide con tu descripción.',
+    },
+  }[userLanguage] || {
+    found: (count) => `I found ${count} hotel${count === 1 ? '' : 's'} matching your request.`,
+    none: 'No hotel matches your description.',
+  };
   const fallbackAnswer = roomComparisonAnswer
     || (fallbackMatches.length
-      ? `I found ${fallbackMatches.length} hotel${fallbackMatches.length === 1 ? '' : 's'} matching ${fallbackIntent.summary}.`
-      : 'No hotel matches your description');
+      ? fallbackCopy.found(fallbackMatches.length)
+      : fallbackCopy.none);
 
   if (!isConfigured) {
     return {
       query,
       recommendations: fallbackMatches.map((hotel) => ({ hotel })),
       answer: fallbackAnswer,
-      message: fallbackMatches.length ? null : 'No hotel matches your description',
+      message: fallbackMatches.length ? null : fallbackCopy.none,
     };
   }
 
@@ -273,9 +359,10 @@ const getRecommendations = async (query) => {
         {
           role: 'system',
           content: `You are SL ASK for SL STAY, Sierra Leone hotel booking.
+User language is ${userLanguage}. You must understand the user's question in English, French or Spanish, but you must ALWAYS answer ONLY in ${userLanguage}.
 You have access to hotels AND their rooms.
 When user asks about rooms, compare them by price, bed type, capacity, and amenities.
-Always answer in Leones (Le).
+Always answer in Leones (Le). Do not translate hotel names, city or location names, prices or currency, room types or names, bed types, or database amenity names; preserve these values exactly as supplied. Translate only your explanation, recommendation reasons, and conversational text into the user's language.
 If user asks about LIA hotel, use its real rooms: ROOM A (KINGBED, 4 rooms, Le 1000) vs room b (balcony, 2 rooms, Le 50).
 Do not make up rooms.
 
@@ -298,8 +385,8 @@ Return only a JSON object with location (string or null), minPrice (number or nu
     return {
       query,
       recommendations: matchingHotels.map((hotel) => ({ hotel })),
-      answer: roomComparisonAnswer || intent.answer || null,
-      message: matchingHotels.length ? null : 'No hotel matches your description',
+      answer: roomComparisonAnswer || intent.answer || fallbackCopy.none,
+      message: matchingHotels.length ? null : fallbackCopy.none,
     };
   } catch (error) {
     console.warn('AI provider unavailable; using hotel database search fallback.', error?.message || error);
@@ -307,7 +394,7 @@ Return only a JSON object with location (string or null), minPrice (number or nu
       query,
       recommendations: fallbackMatches.map((hotel) => ({ hotel })),
       answer: fallbackAnswer,
-      message: fallbackMatches.length ? null : 'No hotel matches your description',
+      message: fallbackMatches.length ? null : fallbackCopy.none,
     };
   }
 };

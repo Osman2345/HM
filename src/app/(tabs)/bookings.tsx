@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useAuthStore } from '@/store/auth.store';
+import { useLanguage } from '@/i18n/LanguageProvider';
 import { supabase } from '@/lib/supabase';
 import { getCached, invalidateCached, loadCached } from '@/lib/query-cache';
 import { archiveRecords, loadArchivedRecordIds } from '@/lib/record-archive';
@@ -70,6 +71,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 };
 
 export default function BookingsScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const session = useAuthStore((state) => state.session);
   const userId = session?.user.id;
@@ -224,8 +226,8 @@ export default function BookingsScreen() {
         <View style={styles.header}>
           <View style={styles.headerCopy}>
             <Text style={styles.eyebrow}>YOUR TRAVEL</Text>
-            <Text style={styles.title}>Trips</Text>
-            <Text style={styles.subtitle}>All your stays, together in one place.</Text>
+            <Text style={styles.title}>{t('Trips')}</Text>
+            <Text style={styles.subtitle}>{t('All your stays, together in one place.')}</Text>
           </View>
           <View style={styles.headerIcon}>
             <Ionicons name="briefcase-outline" size={23} color="#4B5563" />
@@ -253,7 +255,9 @@ export default function BookingsScreen() {
                 style={[styles.filterButton, selected && styles.filterButtonSelected]}
                 onPress={() => setActiveTab(tab.key)}
               >
-                <Text style={[styles.filterText, selected && styles.filterTextSelected]}>{tab.label}</Text>
+                <Text style={[styles.filterText, selected && styles.filterTextSelected]}>
+                  {tab.key === 'active' ? t('Upcoming') : tab.key === 'past' ? t('Past') : t('Cancelled')}
+                </Text>
                 <View style={[styles.countBadge, selected && styles.countBadgeSelected]}>
                   <Text style={[styles.countText, selected && styles.countTextSelected]}>{count}</Text>
                 </View>
@@ -265,7 +269,7 @@ export default function BookingsScreen() {
         {loading ? (
           <View style={styles.stateCard}>
             <Ionicons name="hourglass-outline" size={22} color="#4B5563" />
-            <Text style={styles.stateText}>Loading your trips…</Text>
+            <Text style={styles.stateText}>{t('Loading your trips')}…</Text>
           </View>
         ) : null}
 
@@ -273,7 +277,7 @@ export default function BookingsScreen() {
           <View style={styles.errorCard}>
             <View style={styles.errorIcon}><Ionicons name="alert-circle-outline" size={19} color="#B42318" /></View>
             <View style={styles.errorCopy}>
-              <Text style={styles.errorTitle}>Bookings unavailable</Text>
+              <Text style={styles.errorTitle}>{t('Bookings unavailable')}</Text>
               <Text style={styles.errorText}>{error}</Text>
             </View>
             <TouchableOpacity
@@ -281,7 +285,7 @@ export default function BookingsScreen() {
               onPress={() => void loadBookings()}
               style={styles.retryButton}
             >
-              <Text style={styles.retryText}>Retry</Text>
+              <Text style={styles.retryText}>{t('Retry')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -298,23 +302,27 @@ export default function BookingsScreen() {
             <Text style={styles.emptyTitle}>
               {session
                 ? activeTab === 'active'
-                  ? 'Your next stay is waiting'
-                  : `No ${tabs.find((tab) => tab.key === activeTab)?.label.toLowerCase()} trips`
-                : 'Your trips start here'}
+                  ? t('Your next stay is waiting')
+                  : activeTab === 'past'
+                    ? t('Past stays')
+                    : t('Cancelled stays')
+                : t('Your trips start here')}
             </Text>
             <Text style={styles.emptyText}>
               {session
                 ? activeTab === 'active'
-                  ? 'When you book a stay, the details and updates will be right here.'
-                  : `You don’t have any ${tabs.find((tab) => tab.key === activeTab)?.label.toLowerCase()} bookings yet.`
-                : 'Sign in to keep your bookings organized, or explore stays to plan your next trip.'}
+                  ? t('When you book a stay, the details and updates will be right here.')
+                  : activeTab === 'past'
+                    ? t('You don’t have any past bookings yet.')
+                    : t('You don’t have any cancelled bookings yet.')
+                : t('Sign in to keep your bookings organized, or explore stays to plan your next trip.')}
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
               style={styles.primaryButton}
               onPress={() => router.push(session ? '/search' : '/login')}
             >
-              <Text style={styles.primaryButtonText}>{session ? 'Explore stays' : 'Sign in'}</Text>
+              <Text style={styles.primaryButtonText}>{session ? t('Explore stays') : t('Sign in')}</Text>
               <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
             </TouchableOpacity>
             {!session ? (
@@ -323,7 +331,7 @@ export default function BookingsScreen() {
                 style={styles.textButton}
                 onPress={() => router.push('/search')}
               >
-                <Text style={styles.textButtonText}>Browse hotels first</Text>
+                <Text style={styles.textButtonText}>{t('Browse hotels first')}</Text>
               </TouchableOpacity>
             ) : null}
           </View>
@@ -334,10 +342,10 @@ export default function BookingsScreen() {
             <View style={styles.listHeading}>
               <View>
                 <Text style={styles.listTitle}>
-                  {activeTab === 'active' ? 'Upcoming stays' : activeTab === 'past' ? 'Past stays' : 'Cancelled stays'}
+                  {activeTab === 'active' ? t('Upcoming stays') : activeTab === 'past' ? t('Past stays') : t('Cancelled stays')}
                 </Text>
                 <Text style={styles.listSubtitle}>
-                  {visibleBookings.length} reservation{visibleBookings.length === 1 ? '' : 's'}
+                  {visibleBookings.length} {visibleBookings.length === 1 ? t('reservation') : t('reservations')}
                 </Text>
               </View>
               <View style={styles.listActions}>
@@ -348,7 +356,7 @@ export default function BookingsScreen() {
                     onPress={clearCancelledBookings}
                     disabled={archivingCancelled}
                   >
-                    <Text style={styles.clearButtonText}>{archivingCancelled ? 'Clearing…' : 'Clear cancelled'}</Text>
+                    <Text style={styles.clearButtonText}>{archivingCancelled ? `${t('Clearing')}…` : t('Clear cancelled')}</Text>
                   </TouchableOpacity>
                 ) : null}
                 <TouchableOpacity
@@ -357,7 +365,7 @@ export default function BookingsScreen() {
                   onPress={() => router.push('/search')}
                 >
                   <Ionicons name="add" size={16} color="#4B5563" />
-                  <Text style={styles.exploreButtonText}>Find a stay</Text>
+                  <Text style={styles.exploreButtonText}>{t('Find a stay')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -378,7 +386,7 @@ export default function BookingsScreen() {
                       <View style={styles.bookingDetails}>
                         <View style={styles.bookingTitleRow}>
                           <Text style={styles.hotelName} numberOfLines={1}>
-                            {booking.hotels?.name ?? 'Your hotel stay'}
+                            {booking.hotels?.name ?? t('Your hotel stay')}
                           </Text>
                           <View style={[
                             styles.statusBadge,
@@ -388,7 +396,13 @@ export default function BookingsScreen() {
                               styles.statusText,
                               cancelled ? styles.cancelledText : styles.confirmedText,
                             ]}>
-                              {booking.booking_status.replaceAll('_', ' ')}
+                              {booking.booking_status === 'cancelled'
+                                ? t('Cancelled')
+                                : booking.booking_status === 'confirmed'
+                                  ? t('Confirmed')
+                                  : booking.booking_status === 'pending'
+                                    ? t('Pending')
+                                    : booking.booking_status.replaceAll('_', ' ')}
                             </Text>
                           </View>
                         </View>
@@ -406,12 +420,12 @@ export default function BookingsScreen() {
                           <View style={[styles.paymentBadge, paid ? styles.paidBadge : styles.unpaidBadge]}>
                             <View style={[styles.paymentDot, paid ? styles.paidDot : styles.unpaidDot]} />
                             <Text style={[styles.paymentText, paid ? styles.paidText : styles.unpaidText]}>
-                              {booking.payment_method === 'pay_at_hotel' && !paid ? 'pay at hotel' : booking.payment_status}
+                              {booking.payment_method === 'pay_at_hotel' && !paid ? t('pay at hotel') : booking.payment_status === 'paid' ? t('Paid') : booking.payment_status === 'failed' ? t('Failed') : t('Pending')}
                             </Text>
                           </View>
                           <Text style={styles.price}>{formatMoney(booking.total_price)}</Text>
                         </View>
-                        {booking.voucher_code ? <Text style={styles.voucher}>Voucher {booking.voucher_code}</Text> : null}
+                        {booking.voucher_code ? <Text style={styles.voucher}>{t('Voucher')} {booking.voucher_code}</Text> : null}
                       </View>
                       <Ionicons name="chevron-forward" size={17} color="#9AA8AD" />
                     </TouchableOpacity>

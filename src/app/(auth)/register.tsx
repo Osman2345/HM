@@ -8,6 +8,7 @@ import { useRedirectAuthenticatedUser } from '@/hooks/use-redirect-authenticated
 import type { PhoneCountry } from '@/lib/phone-countries';
 import { validatePasswordStrength } from '@/lib/password-policy';
 import { useAuthStore } from '@/store/auth.store';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -15,6 +16,7 @@ export default function RegisterScreen() {
   const bookingHotelId = typeof params.bookingHotelId === 'string' ? params.bookingHotelId : undefined;
   const redirecting = useRedirectAuthenticatedUser(bookingHotelId);
   const signUp = useAuthStore((state) => state.signUp);
+  const { t } = useLanguage();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [country, setCountry] = useState<PhoneCountry>({ name: 'Sierra Leone', dialCode: '+232' });
@@ -92,7 +94,7 @@ export default function RegisterScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={StyleSheet.flatten([styles.title, Platform.OS !== 'web' && styles.mobileTitle])}>
-          {Platform.OS === 'web' ? 'Create your account' : 'Sign up'}
+          {t('Sign Up')}
         </Text>
         {Platform.OS !== 'web' ? (
           <Text style={styles.subtitle}>Create an account to save stays and manage your bookings.</Text>
@@ -159,7 +161,7 @@ export default function RegisterScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: busy, busy }}
         >
-          <Text style={styles.primaryButtonText}>{busy ? 'Creating account…' : 'Create account'}</Text>
+          <Text style={styles.primaryButtonText}>{busy ? 'Creating account…' : t('Sign Up')}</Text>
         </TouchableOpacity>
 
         <Link
@@ -168,7 +170,7 @@ export default function RegisterScreen() {
         >
           <TouchableOpacity style={StyleSheet.flatten([styles.secondaryButton, Platform.OS !== 'web' && styles.mobileSecondaryButton])}>
             <Text style={StyleSheet.flatten([styles.secondaryButtonText, Platform.OS !== 'web' && styles.mobileSecondaryButtonText])}>
-              {Platform.OS === 'web' ? 'Already have an account?' : 'Already have an account? Sign in'}
+              {Platform.OS === 'web' ? 'Already have an account?' : `Already have an account? ${t('Login')}`}
             </Text>
           </TouchableOpacity>
         </Link>

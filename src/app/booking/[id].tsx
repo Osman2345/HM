@@ -6,6 +6,7 @@ import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpac
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBackendPayment, verifyBackendPayment } from '@/lib/backend';
 import { supabase } from '@/lib/supabase';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 const HOLD_DURATION_MS = 15 * 60 * 1000;
 
@@ -46,6 +47,7 @@ const getNights = (checkIn: string | null, checkOut: string | null) => {
 };
 
 export default function BookingDetailsScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
@@ -245,7 +247,7 @@ export default function BookingDetailsScreen() {
           />
         </View>
         <Text style={styles.eyebrow}>{bookingCheckedOut ? 'STAY COMPLETE' : booking.payment_method === 'pay_at_hotel' && !bookingCancelled && !noShow ? 'BOOKING RESERVED' : noShow ? 'NO-SHOW RECORDED' : paymentComplete ? 'YOU’RE ALL SET' : bookingConfirmed ? 'RESERVATION CONFIRMED' : bookingCancelled ? 'BOOKING CANCELLED' : paymentFailed ? 'PAYMENT NOT COMPLETED' : 'ALMOST THERE'}</Text>
-        <Text style={styles.heading}>{bookingCheckedOut ? 'Checked out' : booking.payment_method === 'pay_at_hotel' && !bookingCancelled && !noShow ? 'Booking Reserved!' : noShow ? 'This booking was marked no-show' : paymentComplete ? 'Booking confirmed' : bookingConfirmed ? 'Reservation confirmed' : bookingCancelled ? 'This booking is cancelled' : paymentFailed ? 'Payment failed' : 'Complete your booking'}</Text>
+        <Text style={styles.heading}>{bookingCheckedOut ? 'Checked out' : booking.payment_method === 'pay_at_hotel' && !bookingCancelled && !noShow ? 'Booking Reserved!' : noShow ? 'This booking was marked no-show' : paymentComplete ? t('Booking Successful') : bookingConfirmed ? 'Reservation confirmed' : bookingCancelled ? 'This booking is cancelled' : paymentFailed ? 'Payment failed' : 'Complete your booking'}</Text>
         <Text style={styles.subtitle}>
           {booking.payment_method === 'pay_at_hotel' && !bookingCancelled && !noShow
             ? `You will pay Le ${Number(booking.total_price ?? 0).toLocaleString('en-SL')} cash at hotel. Booking Code: ${booking.id.slice(0, 8).toUpperCase()}`
@@ -287,7 +289,7 @@ export default function BookingDetailsScreen() {
         </View>
         <View style={styles.detailRow}>
           <View style={styles.detailIcon}><Ionicons name="bed-outline" size={17} color="#4B5563" /></View>
-          <View style={styles.detailCopy}><Text style={styles.detailLabel}>ROOM TYPE</Text><Text style={styles.detailValue}>{booking.room_type ?? 'Room'}</Text></View>
+          <View style={styles.detailCopy}><Text style={styles.detailLabel}>ROOM TYPE</Text><Text style={styles.detailValue}>{booking.room_type ?? t('Room')}</Text></View>
         </View>
         <View style={styles.detailRow}>
           <View style={styles.detailIcon}><Ionicons name="calendar-outline" size={17} color="#4B5563" /></View>
@@ -344,7 +346,7 @@ export default function BookingDetailsScreen() {
         ) : null}
         <View style={styles.paymentDivider} />
         <View style={styles.paymentStateRow}>
-          <Text style={styles.paymentStateLabel}>Payment status</Text>
+          <Text style={styles.paymentStateLabel}>{t('Payment')}</Text>
           <Text style={[styles.paymentStateValue, paymentComplete && styles.paidText, paymentFailed && styles.failedText]}>{paymentComplete ? 'Paid' : paymentFailed ? 'Failed' : booking.payment_method === 'pay_at_hotel' ? 'Due at checkout' : paymentStatus === 'pending' ? 'Awaiting payment' : 'Not paid yet'}</Text>
         </View>
       </View>
@@ -371,7 +373,7 @@ export default function BookingDetailsScreen() {
       ) : canPay ? (
         <TouchableOpacity style={[styles.primaryButton, paymentBusy && styles.buttonBusy]} onPress={() => void startPayment()} disabled={paymentBusy}>
           {paymentBusy ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name="lock-closed-outline" size={19} color="#FFFFFF" />}
-          <Text style={styles.primaryButtonText}>{paymentBusy ? 'Opening secure checkout…' : paymentAuthorizationUrl ? 'Continue to payment' : canRecoverFailedTestPayment ? 'Retry payment' : 'Pay now'}</Text>
+          <Text style={styles.primaryButtonText}>{paymentBusy ? 'Opening secure checkout…' : paymentAuthorizationUrl ? 'Continue to payment' : canRecoverFailedTestPayment ? 'Retry payment' : t('Pay')}</Text>
           {!paymentBusy ? <Ionicons name="arrow-forward" size={17} color="#FFFFFF" /> : null}
         </TouchableOpacity>
       ) : null}

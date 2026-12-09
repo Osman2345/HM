@@ -8,6 +8,7 @@ import { invalidateCached, loadCached } from '@/lib/query-cache';
 import HotelDetailSkeleton from '@/components/skeletons/HotelDetailSkeleton';
 import useDelayedLoading from '@/hooks/useDelayedLoading';
 import { useAuthStore } from '@/store/auth.store';
+import { translateDatabaseFeature, useLanguage } from '@/i18n/LanguageProvider';
 
 type HotelRow = {
   id: string;
@@ -35,6 +36,7 @@ type HotelRow = {
 };
 
 export default function HotelDetailsScreen() {
+  const { language, t } = useLanguage();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const desktopWeb = Platform.OS === 'web' && width >= 960;
@@ -296,7 +298,7 @@ export default function HotelDetailsScreen() {
           style={styles.favoriteButton}
           onPress={() => void toggleFavorite()}
           accessibilityRole="button"
-          accessibilityLabel={favorite ? 'Remove from favorites' : 'Add to favorites'}
+          accessibilityLabel={favorite ? t('Remove from favorites') : t('Add to favorites')}
         >
           <Text style={styles.favoriteIcon}>{favorite ? '♥' : '♡'}</Text>
         </TouchableOpacity>
@@ -309,9 +311,9 @@ export default function HotelDetailsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.breadcrumbs}>
-          <TouchableOpacity onPress={() => router.replace('/(tabs)')} accessibilityRole="link"><Text style={styles.breadcrumbLink}>Home</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => router.replace('/(tabs)')} accessibilityRole="link"><Text style={styles.breadcrumbLink}>{t('Home')}</Text></TouchableOpacity>
           <Ionicons name="chevron-forward" size={12} color="#9CA3AF" />
-          <TouchableOpacity onPress={() => router.replace('/(tabs)/search')} accessibilityRole="link"><Text style={styles.breadcrumbLink}>Hotels</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/search')} accessibilityRole="link"><Text style={styles.breadcrumbLink}>{t('Hotels')}</Text></TouchableOpacity>
           <Ionicons name="chevron-forward" size={12} color="#9CA3AF" />
           <Text style={styles.breadcrumbCurrent} numberOfLines={1}>{hotel.city}</Text>
           <Ionicons name="chevron-forward" size={12} color="#9CA3AF" />
@@ -320,14 +322,14 @@ export default function HotelDetailsScreen() {
 
         <View style={[styles.hotelHeadingRow, desktopWeb && styles.hotelHeadingRowWeb]}>
           <View style={styles.hotelHeadingCopy}>
-            <Text style={styles.stars}>{hotel.rating ? '★'.repeat(Math.max(1, Math.min(5, Math.round(hotel.rating)))) : 'NEW LISTING'}</Text>
+            <Text style={styles.stars}>{hotel.rating ? '★'.repeat(Math.max(1, Math.min(5, Math.round(hotel.rating)))) : t('New listing').toUpperCase()}</Text>
             <Text style={styles.name}>{hotel.name}</Text>
             <View style={styles.locationRow}>
               <Ionicons name="location" size={16} color="#4B5563" />
               <Text style={styles.meta}>{hotel.city}, {hotel.country}</Text>
               <Text style={styles.locationSeparator}>·</Text>
               <TouchableOpacity onPress={() => void openHotelLocation()} accessibilityRole="button">
-                <Text style={styles.inlineMapLink}>Show on map</Text>
+                <Text style={styles.inlineMapLink}>{t('Show on map')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -443,7 +445,7 @@ export default function HotelDetailsScreen() {
               <View style={styles.ratingCardTop}>
                 <View>
                   <Text style={styles.ratingCardLabel}>{hotel.review_count ? 'Guest rating' : 'New listing'}</Text>
-                  <Text style={styles.ratingReviewCount}>{hotel.review_count ? `${hotel.review_count} verified reviews` : 'Be among the first to stay'}</Text>
+                  <Text style={styles.ratingReviewCount}>{hotel.review_count ? `${hotel.review_count} ${t('verified reviews')}` : t('Be among the first to stay')}</Text>
                 </View>
                 <View style={styles.ratingBadge}><Text style={styles.ratingBadgeText}>{hotel.review_count ? Number(hotel.rating ?? 0).toFixed(1) : 'NEW'}</Text></View>
               </View>
@@ -451,17 +453,17 @@ export default function HotelDetailsScreen() {
                 {hotel.review_count ? 'See what guests rated this stay.' : 'Guest ratings will appear here after the first completed stays.'}
               </Text>
               <TouchableOpacity onPress={() => scrollToSection('reviews')} accessibilityRole="button">
-                <Text style={styles.inlineMapLink}>{hotel.review_count ? 'Read guest reviews' : 'Guest reviews'}</Text>
+                <Text style={styles.inlineMapLink}>{hotel.review_count ? t('Read guest reviews') : t('Guest reviews')}</Text>
               </TouchableOpacity>
             </View>
             <View style={styles.locationCard}>
               <View style={styles.locationCardIcon}><Ionicons name="location-outline" size={20} color="#4B5563" /></View>
               <View style={styles.locationCardCopy}>
-                <Text style={styles.locationCardTitle}>Explore the area</Text>
+                <Text style={styles.locationCardTitle}>{t('Explore the area')}</Text>
                 <Text style={styles.locationCardText}>{hotel.city}, {hotel.country}</Text>
               </View>
               <TouchableOpacity style={styles.mapButton} onPress={() => void openHotelLocation()} accessibilityRole="button">
-                <Text style={styles.mapButtonText}>Show on map</Text>
+                <Text style={styles.mapButtonText}>{t('Show on map')}</Text>
                 <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
@@ -472,14 +474,14 @@ export default function HotelDetailsScreen() {
           style={styles.contentSection}
           onLayout={(event) => { sectionPositions.current.overview = event.nativeEvent.layout.y; }}
         >
-          <Text style={styles.sectionTitle}>Property highlights</Text>
+          <Text style={styles.sectionTitle}>{t('Property highlights')}</Text>
           <View style={styles.highlightsRow}>
             {(hotel.amenities ?? []).slice(0, desktopWeb ? 4 : 3).map((amenity, index) => (
               <View key={amenity} style={styles.highlightItem}>
                 <View style={styles.highlightIcon}><Ionicons name={index === 0 ? 'sparkles-outline' : 'checkmark-circle-outline'} size={18} color="#4B5563" /></View>
                 <View style={styles.highlightCopy}>
-                  <Text style={styles.highlightTitle}>{amenity}</Text>
-                  <Text style={styles.highlightMeta}>Available at this property</Text>
+                  <Text style={styles.highlightTitle}>{translateDatabaseFeature(amenity, language)}</Text>
+                  <Text style={styles.highlightMeta}>{t('Available at this property')}</Text>
                 </View>
               </View>
             ))}
@@ -488,21 +490,21 @@ export default function HotelDetailsScreen() {
 
         <View style={[styles.overviewGrid, desktopWeb && styles.overviewGridWeb]}>
           <View style={[styles.infoCard, styles.aboutCard]}>
-            <Text style={styles.sectionTitle}>About this property</Text>
-            <Text style={styles.description} numberOfLines={descriptionExpanded ? undefined : 5}>{hotel.description || 'The property details will be updated by the host.'}</Text>
+            <Text style={styles.sectionTitle}>{t('About this property')}</Text>
+            <Text style={styles.description} numberOfLines={descriptionExpanded ? undefined : 5}>{hotel.description || t('The property details will be updated by the host.')}</Text>
             {hotel.description && hotel.description.length > 260 ? (
               <TouchableOpacity onPress={() => setDescriptionExpanded((expanded) => !expanded)} accessibilityRole="button">
-                <Text style={styles.inlineMapLink}>{descriptionExpanded ? 'Show less' : 'Show more'}</Text>
+                <Text style={styles.inlineMapLink}>{descriptionExpanded ? t('Show less') : t('Show more')}</Text>
               </TouchableOpacity>
             ) : null}
           </View>
           <View style={[styles.infoCard, styles.facilitiesCard]} onLayout={(event) => { sectionPositions.current.facilities = event.nativeEvent.layout.y; }}>
-            <Text style={styles.sectionTitle}>Most popular facilities</Text>
+            <Text style={styles.sectionTitle}>{t('Most popular facilities')}</Text>
             <View style={styles.chipWrap}>
               {(hotel.amenities ?? []).map((amenity) => (
                 <View key={amenity} style={styles.chip}>
                   <Ionicons name="checkmark-circle-outline" size={14} color="#4B5563" />
-                  <Text style={styles.chipText}>{amenity}</Text>
+                  <Text style={styles.chipText}>{translateDatabaseFeature(amenity, language)}</Text>
                 </View>
               ))}
             </View>
@@ -515,15 +517,15 @@ export default function HotelDetailsScreen() {
         >
           <View style={styles.sectionHeadingRow}>
             <View>
-              <Text style={styles.sectionTitle}>Room availability</Text>
-              <Text style={styles.sectionSubheading}>Choose a room type to view details and continue booking.</Text>
+              <Text style={styles.sectionTitle}>{t('Room availability')}</Text>
+              <Text style={styles.sectionSubheading}>{t('Choose a room type to view details and continue booking.')}</Text>
             </View>
           </View>
           <View style={[styles.roomsGrid, desktopWeb && styles.roomsGridWeb]}>
             {(hotel.rooms ?? []).map((room, index) => (
               <View key={`${hotel.id}-${room.type ?? 'room'}-${index}`} style={styles.roomCard}>
-                <Text style={styles.roomType}>{room.type ?? 'Room'}</Text>
-                <Text style={styles.roomMeta}>{room.total_rooms ?? 0} available · {room.capacity_guests ? `Up to ${room.capacity_guests} guests` : 'Guest capacity varies'}</Text>
+                <Text style={styles.roomType}>{room.type ?? t('Room')}</Text>
+                <Text style={styles.roomMeta}>{room.total_rooms ?? 0} {t('available')} · {room.capacity_guests ? `Up to ${room.capacity_guests} ${t('Guests')}` : t('Guest capacity varies')}</Text>
                 {room.images?.length ? (
                   <>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.roomImages}>
@@ -544,7 +546,7 @@ export default function HotelDetailsScreen() {
                       accessibilityRole="button"
                     >
                       <Ionicons name="images-outline" size={16} color="#4B5563" />
-                      <Text style={styles.roomGalleryActionText}>See all {room.images.length} room photos</Text>
+                      <Text style={styles.roomGalleryActionText}>{t('See all')} {room.images.length} {t('room photos')}</Text>
                       <Ionicons name="chevron-forward" size={15} color="#4B5563" />
                     </TouchableOpacity>
                   </>
@@ -552,14 +554,14 @@ export default function HotelDetailsScreen() {
                 <View style={styles.roomBottomRow}>
                   <View>
                     <Text style={styles.roomPrice}>Le {Number(room.price_per_night ?? 0).toLocaleString()}</Text>
-                    <Text style={styles.roomPriceUnit}>per night</Text>
+                    <Text style={styles.roomPriceUnit}>{t('per night')}</Text>
                   </View>
                   <TouchableOpacity
                     style={styles.bookRoomButton}
                     onPress={() => startBooking(room.type)}
                     accessibilityRole="button"
                   >
-                    <Text style={styles.bookRoomButtonText}>Book this room</Text>
+                    <Text style={styles.bookRoomButtonText}>{t('Book this room')}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -572,11 +574,11 @@ export default function HotelDetailsScreen() {
           onLayout={(event) => { sectionPositions.current.policies = event.nativeEvent.layout.y; }}
         >
           <View style={styles.infoCard}>
-            <Text style={styles.sectionTitle}>Policies and important information</Text>
+            <Text style={styles.sectionTitle}>{t('Policies and important information')}</Text>
             <Text style={styles.description}>{hotel.policies ?? 'Flexible cancellation and check-in policy.'}</Text>
             <View style={styles.policyTimes}>
-              <Text style={styles.policyTime}>Check-in <Text style={styles.policyTimeValue}>{hotel.check_in_time ?? '14:00'}</Text></Text>
-              <Text style={styles.policyTime}>Check-out <Text style={styles.policyTimeValue}>{hotel.check_out_time ?? '11:00'}</Text></Text>
+              <Text style={styles.policyTime}>{t('Check-in')} <Text style={styles.policyTimeValue}>{hotel.check_in_time ?? '14:00'}</Text></Text>
+              <Text style={styles.policyTime}>{t('Check-out')} <Text style={styles.policyTimeValue}>{hotel.check_out_time ?? '11:00'}</Text></Text>
             </View>
           </View>
         </View>

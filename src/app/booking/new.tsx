@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { invalidateCached } from '@/lib/query-cache';
 import { supabase } from '@/lib/supabase';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 type HotelRoom = {
   type: string;
@@ -69,6 +70,7 @@ const getNights = (checkIn: string, checkOut: string) => {
 };
 
 export default function NewBookingScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ hotelId?: string | string[]; roomType?: string | string[]; checkIn?: string; checkOut?: string }>();
@@ -330,7 +332,7 @@ export default function NewBookingScreen() {
       <View style={styles.card}>
         <View style={styles.dateRow}>
           <View style={styles.dateField}>
-            <Text style={styles.fieldLabel}>CHECK-IN</Text>
+            <Text style={styles.fieldLabel}>{t('Check-in').toUpperCase()}</Text>
             <TextInput
               accessibilityLabel="Check-in date in year month day format"
               value={checkIn}
@@ -343,7 +345,7 @@ export default function NewBookingScreen() {
           </View>
           <View style={styles.dateDivider} />
           <View style={styles.dateField}>
-            <Text style={styles.fieldLabel}>CHECK-OUT</Text>
+            <Text style={styles.fieldLabel}>{t('Check-out').toUpperCase()}</Text>
             <TextInput
               accessibilityLabel="Check-out date in year month day format"
               value={checkOut}
@@ -458,7 +460,7 @@ export default function NewBookingScreen() {
       </View>
       <View style={styles.card}>
         <View style={styles.counterRow}>
-          <View><Text style={styles.counterTitle}>Guests</Text><Text style={styles.counterHint}>Total people staying</Text></View>
+          <View><Text style={styles.counterTitle}>{t('Guests')}</Text><Text style={styles.counterHint}>Total people staying</Text></View>
           <View style={styles.counterControls}>
             <TouchableOpacity style={styles.counterButton} onPress={() => setGuests(String(Math.max(1, (Number(guests) || 1) - 1)))} disabled={busy}><Ionicons name="remove" size={18} color="#0F172A" /></TouchableOpacity>
             <TextInput value={guests} onChangeText={setGuests} keyboardType="number-pad" style={styles.counterValue} accessibilityLabel="Number of guests" />
@@ -482,7 +484,7 @@ export default function NewBookingScreen() {
 
       <View style={styles.stepRow}>
         <View style={styles.stepNumber}><Text style={styles.stepNumberText}>4</Text></View>
-        <View><Text style={styles.stepTitle}>Payment option</Text><Text style={styles.stepHint}>All reservations stay recorded in SL Stay</Text></View>
+        <View><Text style={styles.stepTitle}>{t('Payment')}</Text><Text style={styles.stepHint}>All reservations stay recorded in SL Stay</Text></View>
       </View>
       <View style={styles.paymentOptions}>
         <TouchableOpacity

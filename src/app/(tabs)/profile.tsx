@@ -3,11 +3,13 @@ import { Link, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useAuthStore } from '@/store/auth.store';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const desktopWeb = Platform.OS === 'web' && width >= 769;
+  const { t } = useLanguage();
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const profile = useAuthStore((state: {
@@ -64,7 +66,7 @@ export default function ProfileScreen() {
           <View style={styles.accountDetails}>
             <Text style={styles.greeting}>Hi, {name}</Text>
             <Text style={styles.memberLabel}>
-              {profile ? 'SL Stay traveller' : 'Sign in to manage your stays'}
+              {profile ? 'SL Stay traveller' : t('Sign in to manage your stays')}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={19} color="#D1D5DB" />
@@ -79,8 +81,8 @@ export default function ProfileScreen() {
       ) : null}
 
       <MenuSection title="YOUR TRAVEL" rows={[
-        { title: 'Saved stays', icon: 'heart-outline', href: '/(tabs)/favorites' },
-        { title: 'My bookings', icon: 'calendar-outline', href: '/(tabs)/bookings' },
+        { title: t('Saved stays'), icon: 'heart-outline', href: '/(tabs)/favorites' },
+        { title: t('My Bookings'), icon: 'calendar-outline', href: '/(tabs)/bookings' },
         { title: 'Notifications', icon: 'notifications-outline', href: '/notifications' },
       ]} />
 
@@ -106,7 +108,7 @@ export default function ProfileScreen() {
             accessibilityRole="button"
           >
             <Ionicons name="log-out-outline" size={18} color="#B42318" />
-            <Text style={styles.signOutText}>{signingOut ? 'Signing out…' : 'Sign out'}</Text>
+            <Text style={styles.signOutText}>{signingOut ? 'Signing out…' : t('Logout')}</Text>
           </TouchableOpacity>
         </>
       ) : null}

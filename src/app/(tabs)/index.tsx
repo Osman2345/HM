@@ -5,6 +5,8 @@ import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpac
 import { supabase } from '@/lib/supabase';
 import { loadCached } from '@/lib/query-cache';
 import { useAuthStore } from '@/store/auth.store';
+import LanguageSelector from '@/components/LanguageSelector';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 type HotelRow = {
   id: string;
@@ -24,6 +26,7 @@ const popularCities = ['Freetown', 'Bo', 'Makeni', 'Kenema'];
 export default function HomeScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const { t } = useLanguage();
   const desktopWeb = Platform.OS === 'web' && width >= 769;
   const session = useAuthStore((state: { session: { user: { id: string } } | null }) => state.session);
   const [hotels, setHotels] = useState<HotelRow[]>([]);
@@ -199,7 +202,7 @@ export default function HomeScreen() {
               {price ? (
                 <View style={styles.priceBlock}>
                   <Text style={styles.price}>{price}</Text>
-                  <Text style={styles.priceUnit}>per night</Text>
+                  <Text style={styles.priceUnit}>{t('per night')}</Text>
                 </View>
               ) : null}
             </View>
@@ -270,6 +273,9 @@ export default function HomeScreen() {
       ) : null}
 
       <View style={[styles.hero, desktopWeb && styles.heroDesktop]}>
+        <View style={styles.heroLanguage}>
+          <LanguageSelector />
+        </View>
         <View style={styles.heroOrb} />
         <View style={styles.heroEyebrow}>
           <View style={styles.heroEyebrowLine} />
@@ -286,10 +292,10 @@ export default function HomeScreen() {
               onChangeText={setDestination}
               onSubmitEditing={() => searchFor(destination)}
               returnKeyType="search"
-              placeholder="Where do you want to stay?"
+              placeholder={t('Where do you want to stay?')}
               placeholderTextColor="#8695A3"
               style={styles.searchInput}
-              accessibilityLabel="Search by destination"
+              accessibilityLabel={t('Search Hotel')}
             />
             {destination.length > 0 ? (
               <TouchableOpacity onPress={() => setDestination('')} accessibilityLabel="Clear destination">
@@ -308,7 +314,7 @@ export default function HomeScreen() {
         <View style={styles.sectionHeadingRow}>
           <View>
             <Text style={styles.sectionEyebrow}>START EXPLORING</Text>
-            <Text style={styles.sectionTitle}>Popular places</Text>
+            <Text style={styles.sectionTitle}>{t('Popular places')}</Text>
           </View>
           <Ionicons name="compass-outline" size={25} color="#4B5563" />
         </View>
@@ -330,17 +336,17 @@ export default function HomeScreen() {
         <View style={styles.sectionHeadingRow}>
           <View>
             <Text style={styles.sectionEyebrow}>HANDPICKED FOR YOU</Text>
-            <Text style={styles.sectionTitle}>Stays to discover</Text>
+            <Text style={styles.sectionTitle}>{t('Stays to discover')}</Text>
           </View>
           <TouchableOpacity style={styles.seeAllButton} onPress={() => searchFor('')}>
-            <Text style={styles.seeAllText}>See all</Text>
+            <Text style={styles.seeAllText}>{t('See all')}</Text>
             <Ionicons name="arrow-forward" size={15} color="#4B5563" />
           </TouchableOpacity>
         </View>
         {loading ? (
           <View style={styles.emptyState}>
             <Ionicons name="bed-outline" size={24} color="#94A3B8" />
-            <Text style={styles.state}>Finding lovely places to stay…</Text>
+            <Text style={styles.state}>{t('Finding lovely places to stay')}…</Text>
           </View>
         ) : null}
         {error ? (
@@ -359,7 +365,7 @@ export default function HomeScreen() {
         {!loading && !error && hotels.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="home-outline" size={26} color="#94A3B8" />
-            <Text style={styles.state}>New stays are on their way.</Text>
+            <Text style={styles.state}>{t('New stays are on their way.')}</Text>
           </View>
         ) : null}
         {!loading && hotels.length > 0 ? (
@@ -474,10 +480,17 @@ const styles = StyleSheet.create({
   },
   hero: {
     overflow: 'hidden',
+    position: 'relative',
     paddingHorizontal: 22,
     paddingTop: 30,
     paddingBottom: 24,
     backgroundColor: '#111827',
+  },
+  heroLanguage: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    zIndex: 2,
   },
   heroDesktop: {
     paddingHorizontal: 56,

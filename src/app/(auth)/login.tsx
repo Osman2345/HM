@@ -5,6 +5,8 @@ import { useRedirectAuthenticatedUser } from '@/hooks/use-redirect-authenticated
 import MobileAuthHeader from '@/components/auth/MobileAuthHeader';
 import MobileAuthHero from '@/components/auth/MobileAuthHero';
 import { useAuthStore } from '@/store/auth.store';
+import LanguageSelector from '@/components/LanguageSelector';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -18,6 +20,7 @@ export default function LoginScreen() {
   const vendorApplicationIncomplete = params.vendorApplicationIncomplete === 'true';
   const vendorAudience = Platform.OS === 'web' && params.audience === 'vendor';
   const signIn = useAuthStore((state) => state.signIn);
+  const { t } = useLanguage();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +67,7 @@ export default function LoginScreen() {
   return (
     <View style={StyleSheet.flatten([styles.screen, Platform.OS !== 'web' && styles.mobileScreen])}>
       {Platform.OS === 'web' ? <MobileAuthHeader /> : <MobileAuthHero />}
+      {!vendorAudience ? <View style={styles.languageSelector}><LanguageSelector /></View> : null}
       <ScrollView
         style={Platform.OS !== 'web' ? styles.mobileScroll : undefined}
         contentContainerStyle={StyleSheet.flatten([
@@ -74,7 +78,7 @@ export default function LoginScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={StyleSheet.flatten([styles.title, Platform.OS !== 'web' && styles.mobileTitle])}>
-          {vendorAudience ? 'Partner sign in' : Platform.OS === 'web' ? 'Welcome back' : 'Sign in'}
+          {vendorAudience ? 'Partner sign in' : Platform.OS === 'web' ? t('Welcome') : t('Login')}
         </Text>
         <Text style={styles.subtitle}>
           {vendorAudience
@@ -125,7 +129,7 @@ export default function LoginScreen() {
           onPress={() => void submit()}
           accessibilityRole="button"
         >
-          <Text style={styles.primaryButtonText}>Log in</Text>
+          <Text style={styles.primaryButtonText}>{vendorAudience ? 'Log in' : t('Login')}</Text>
         </TouchableOpacity>
 
         <Link
@@ -134,7 +138,9 @@ export default function LoginScreen() {
         >
           <TouchableOpacity style={StyleSheet.flatten([styles.secondaryButton, Platform.OS !== 'web' && styles.mobileSecondaryButton])}>
             <Text style={StyleSheet.flatten([styles.secondaryButtonText, Platform.OS !== 'web' && styles.mobileSecondaryButtonText])}>
-              {Platform.OS === 'web' ? 'Create account' : "Don't have an account? Sign up"}
+              {Platform.OS === 'web'
+                ? vendorAudience ? 'Create account' : t('Sign Up')
+                : `Don't have an account? ${t('Sign Up')}`}
             </Text>
           </TouchableOpacity>
         </Link>
@@ -156,7 +162,14 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    position: 'relative',
     backgroundColor: '#FFFFFF',
+  },
+  languageSelector: {
+    position: 'absolute',
+    top: 12,
+    right: 16,
+    zIndex: 2,
   },
   mobileScreen: {
     backgroundColor: '#F8FAFC',

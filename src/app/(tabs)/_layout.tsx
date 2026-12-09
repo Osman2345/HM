@@ -3,6 +3,7 @@ import { Link, Tabs, usePathname } from 'expo-router';
 import { Platform, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/auth.store';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 const footerPages = [
   { label: 'About Us', href: '/about' },
@@ -16,6 +17,7 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const session = useAuthStore((state) => state.session);
+  const { t } = useLanguage();
   const desktopWeb = Platform.OS === 'web' && width >= 769;
 
   return (
@@ -44,7 +46,7 @@ export default function TabsLayout() {
                 <Link href={session ? '/(tabs)/profile' : '/login'} asChild>
                   <TouchableOpacity style={styles.accountLink} accessibilityRole="link">
                     <Ionicons name="person-outline" size={18} color="#4B5563" />
-                    <Text style={styles.accountLinkText}>{session ? 'Account' : 'Login'}</Text>
+                    <Text style={styles.accountLinkText}>{session ? t('Profile') : t('Login')}</Text>
                   </TouchableOpacity>
                 </Link>
                 <Link href="/login?audience=vendor" asChild>
@@ -63,7 +65,7 @@ export default function TabsLayout() {
                   accessibilityState={{ selected: pathname === '/' || pathname === '/(tabs)' }}
                   style={pathname === '/' || pathname === '/(tabs)' ? styles.webNavigationLinkActive : styles.webNavigationLink}
                 >
-                  <Text style={pathname === '/' || pathname === '/(tabs)' ? styles.webNavigationTextActive : styles.webNavigationText}>Home</Text>
+                  <Text style={pathname === '/' || pathname === '/(tabs)' ? styles.webNavigationTextActive : styles.webNavigationText}>{t('Home')}</Text>
                 </TouchableOpacity>
               </Link>
               <Link href="/(tabs)/search" asChild>
@@ -72,7 +74,7 @@ export default function TabsLayout() {
                   accessibilityState={{ selected: pathname.endsWith('/search') }}
                   style={pathname.endsWith('/search') ? styles.webNavigationLinkActive : styles.webNavigationLink}
                 >
-                  <Text style={pathname.endsWith('/search') ? styles.webNavigationTextActive : styles.webNavigationText}>Search</Text>
+                  <Text style={pathname.endsWith('/search') ? styles.webNavigationTextActive : styles.webNavigationText}>{t('Search')}</Text>
                 </TouchableOpacity>
               </Link>
               <Link href="/(tabs)/favorites" asChild>
@@ -81,7 +83,7 @@ export default function TabsLayout() {
                   accessibilityState={{ selected: pathname.endsWith('/favorites') }}
                   style={pathname.endsWith('/favorites') ? styles.webNavigationLinkActive : styles.webNavigationLink}
                 >
-                  <Text style={pathname.endsWith('/favorites') ? styles.webNavigationTextActive : styles.webNavigationText}>Saved</Text>
+                  <Text style={pathname.endsWith('/favorites') ? styles.webNavigationTextActive : styles.webNavigationText}>{t('Saved')}</Text>
                 </TouchableOpacity>
               </Link>
               <Link href="/(tabs)/bookings" asChild>
@@ -90,7 +92,7 @@ export default function TabsLayout() {
                   accessibilityState={{ selected: pathname.endsWith('/bookings') }}
                   style={pathname.endsWith('/bookings') ? styles.webNavigationLinkActive : styles.webNavigationLink}
                 >
-                  <Text style={pathname.endsWith('/bookings') ? styles.webNavigationTextActive : styles.webNavigationText}>Bookings</Text>
+                  <Text style={pathname.endsWith('/bookings') ? styles.webNavigationTextActive : styles.webNavigationText}>{t('Bookings')}</Text>
                 </TouchableOpacity>
               </Link>
             </View>
@@ -117,14 +119,14 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="index"
           options={{
-            title: 'Home',
+            title: t('Home'),
             tabBarIcon: ({ size, focused }) => <Ionicons name={focused ? 'home' : 'home-outline'} size={size} color={focused ? '#4B5563' : '#9CA3AF'} />,
           }}
         />
         <Tabs.Screen
           name="search"
           options={{
-            title: 'Search',
+            title: t('Search'),
             tabBarIcon: ({ size, focused }) => <Ionicons name={focused ? 'search' : 'search-outline'} size={size} color={focused ? '#4B5563' : '#9CA3AF'} />,
           }}
         />
@@ -132,14 +134,14 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="bookings"
           options={{
-            title: 'Bookings',
+            title: t('Bookings'),
             tabBarIcon: ({ size, focused }) => <Ionicons name={focused ? 'calendar' : 'calendar-outline'} size={size} color={focused ? '#4B5563' : '#9CA3AF'} />,
           }}
         />
         <Tabs.Screen
           name="profile"
           options={{
-            title: 'Account',
+            title: t('Profile'),
             tabBarIcon: ({ size, focused }) => <Ionicons name={focused ? 'person' : 'person-outline'} size={size} color={focused ? '#4B5563' : '#9CA3AF'} />,
           }}
         />

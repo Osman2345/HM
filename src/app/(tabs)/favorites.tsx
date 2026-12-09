@@ -15,6 +15,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { invalidateCached } from '@/lib/query-cache';
 import { useAuthStore } from '@/store/auth.store';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 type SavedHotel = {
   id: string;
@@ -42,6 +43,7 @@ type FavoriteRow = {
 };
 
 export default function FavoritesScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const desktopWeb = Platform.OS === 'web' && width >= 769;
@@ -117,7 +119,7 @@ export default function FavoritesScreen() {
         <View style={styles.header}>
           <View style={styles.headerCopy}>
             <Text style={styles.eyebrow}>YOUR TRAVEL</Text>
-            <Text style={styles.title}>Saved stays</Text>
+            <Text style={styles.title}>{t('Saved stays')}</Text>
             <Text style={styles.subtitle}>The places you love, all in one place.</Text>
           </View>
           <View style={styles.headerIcon}>
@@ -130,14 +132,14 @@ export default function FavoritesScreen() {
             <View style={styles.emptyIcon}>
               <Ionicons name="heart-outline" size={29} color="#4B5563" />
             </View>
-            <Text style={styles.emptyTitle}>Save stays you love</Text>
-            <Text style={styles.emptyText}>Sign in to keep your favourite hotels together and find them again anytime.</Text>
+            <Text style={styles.emptyTitle}>{t('Save stays you love')}</Text>
+            <Text style={styles.emptyText}>{t('Sign in to keep your favourite hotels together and find them again anytime.')}</Text>
             <TouchableOpacity style={styles.primaryButton} onPress={() => router.push('/login')} accessibilityRole="button">
-              <Text style={styles.primaryButtonText}>Sign in</Text>
+              <Text style={styles.primaryButtonText}>{t('Sign in')}</Text>
               <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity style={styles.textButton} onPress={() => router.push('/search')} accessibilityRole="button">
-              <Text style={styles.textButtonText}>Explore stays first</Text>
+              <Text style={styles.textButtonText}>{t('Explore stays first')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -145,7 +147,7 @@ export default function FavoritesScreen() {
         {userId && loading ? (
           <View style={styles.stateCard}>
             <Ionicons name="hourglass-outline" size={22} color="#4B5563" />
-            <Text style={styles.stateText}>Loading your saved stays…</Text>
+            <Text style={styles.stateText}>{t('Loading your saved stays')}…</Text>
           </View>
         ) : null}
 
@@ -153,11 +155,11 @@ export default function FavoritesScreen() {
           <View style={styles.errorCard}>
             <View style={styles.errorIcon}><Ionicons name="alert-circle-outline" size={19} color="#B42318" /></View>
             <View style={styles.errorCopy}>
-              <Text style={styles.errorTitle}>Saved stays unavailable</Text>
+              <Text style={styles.errorTitle}>{t('Saved stays unavailable')}</Text>
               <Text style={styles.errorText}>{error}</Text>
             </View>
             <TouchableOpacity accessibilityRole="button" onPress={() => void loadFavorites()} style={styles.retryButton}>
-              <Text style={styles.retryText}>Retry</Text>
+              <Text style={styles.retryText}>{t('Retry')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -167,10 +169,10 @@ export default function FavoritesScreen() {
             <View style={styles.emptyIcon}>
               <Ionicons name="heart-outline" size={29} color="#4B5563" />
             </View>
-            <Text style={styles.emptyTitle}>Your saved stays start here</Text>
-            <Text style={styles.emptyText}>Tap the heart on any hotel to save it here for later.</Text>
+            <Text style={styles.emptyTitle}>{t('Your saved stays start here')}</Text>
+            <Text style={styles.emptyText}>{t('Tap the heart on any hotel to save it here for later.')}</Text>
             <TouchableOpacity style={styles.primaryButton} onPress={() => router.push('/search')} accessibilityRole="button">
-              <Text style={styles.primaryButtonText}>Explore stays</Text>
+              <Text style={styles.primaryButtonText}>{t('Explore stays')}</Text>
               <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
@@ -180,9 +182,9 @@ export default function FavoritesScreen() {
           <View style={styles.list}>
             <View style={styles.listHeading}>
               <View>
-                <Text style={styles.listTitle}>Your favourites</Text>
+                <Text style={styles.listTitle}>{t('Your favourites')}</Text>
                 <Text style={styles.listSubtitle}>
-                  {favorites.length} saved stay{favorites.length === 1 ? '' : 's'}
+                  {favorites.length} {favorites.length === 1 ? t('saved stay') : t('saved stays')}
                 </Text>
               </View>
               <TouchableOpacity
@@ -191,7 +193,7 @@ export default function FavoritesScreen() {
                 onPress={() => router.push('/search')}
               >
                 <Ionicons name="add" size={16} color="#4B5563" />
-                <Text style={styles.exploreButtonText}>Find a stay</Text>
+                <Text style={styles.exploreButtonText}>{t('Find a stay')}</Text>
               </TouchableOpacity>
             </View>
 

@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import HotelMap from '@/components/HotelMap';
 import { supabase } from '@/lib/supabase';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 type MapRegion = {
   latitude: number;
@@ -131,6 +132,7 @@ const resolveHotelCoordinates = async (hotels: HotelRow[]): Promise<HotelRow[]> 
   }));
 
 export default function MapScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const params = useLocalSearchParams<{ hotelId?: string | string[] }>();
   const hotelId = Array.isArray(params.hotelId) ? params.hotelId[0] : params.hotelId;
@@ -318,9 +320,9 @@ export default function MapScreen() {
 
   const summaryText = useMemo(() => {
     if (loading) return hotelId ? 'Loading hotel location' : 'Finding hotels near you';
-    if (error) return 'Map unavailable';
+    if (error) return t('Map unavailable');
     return hotelId ? `Hotel location in ${userCity}` : `Hotels around ${userCity}`;
-  }, [error, hotelId, loading, userCity]);
+  }, [error, hotelId, loading, t, userCity]);
 
   const mapHotels = hotels.filter((hotel) => hotel.latitude != null && hotel.longitude != null);
 
@@ -361,7 +363,7 @@ export default function MapScreen() {
           <Ionicons name="chevron-back" size={22} color="#1F2937" />
         </TouchableOpacity>
         <View style={styles.headerTextWrap}>
-          <Text style={styles.heading}>Map</Text>
+          <Text style={styles.heading}>{t('Map')}</Text>
           <Text style={styles.subtitle}>{summaryText}</Text>
         </View>
       </View>
@@ -415,14 +417,14 @@ export default function MapScreen() {
               style={styles.primaryAction}
               onPress={() => router.push({ pathname: '/hotel/[id]', params: { id: selectedHotel.id } })}
             >
-              <Text style={styles.primaryActionText}>View hotel</Text>
+              <Text style={styles.primaryActionText}>{t('View Hotel')}</Text>
             </TouchableOpacity>
           </View>
           <TouchableOpacity
             style={styles.secondaryAction}
             onPress={() => void openDirections(selectedHotel)}
           >
-            <Text style={styles.secondaryActionText}>Show directions</Text>
+            <Text style={styles.secondaryActionText}>{t('Show directions')}</Text>
           </TouchableOpacity>
         </View>
       ) : null}

@@ -10,6 +10,7 @@ import HotelListSkeleton from '@/components/skeletons/HotelListSkeleton';
 import useDelayedLoading from '@/hooks/useDelayedLoading';
 import { useAuthStore } from '@/store/auth.store';
 import AISearchBar, { type AIHotelResult, type AISearchState } from '@/components/AISearchBar';
+import { translateDatabaseFeature, useLanguage } from '@/i18n/LanguageProvider';
 
 type HotelRow = AIHotelResult;
 
@@ -26,6 +27,7 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
   const { width } = useWindowDimensions();
   const desktopWeb = Platform.OS === 'web' && width >= 769;
   const router = useRouter();
+  const { language, t } = useLanguage();
   const session = useAuthStore((state: { session: { user: { id: string } } | null }) => state.session);
   const userId = session?.user?.id;
   const [query, setQuery] = useState(initialQuery);
@@ -174,7 +176,7 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
             style={styles.backButton}
             onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
+            accessibilityLabel={t('Go back')}
           >
             <Ionicons name="chevron-back" size={27} color="#111820" />
           </TouchableOpacity>
@@ -184,14 +186,14 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
               setQuery(value);
               setAiSearch(null);
             }}
-            placeholder="Where are you going?"
+            placeholder={t('Where are you going?')}
             placeholderTextColor="#626B75"
             style={styles.searchInput}
-            accessibilityLabel="Search by city or hotel"
+            accessibilityLabel={t('Search by city or hotel')}
             returnKeyType="search"
           />
           <View style={styles.dateLabel}>
-            <Text style={styles.dateText}>Add dates</Text>
+            <Text style={styles.dateText}>{t('Add dates')}</Text>
           </View>
         </View>
       </View>
@@ -205,7 +207,7 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
           onPress={() => setSortMode((current) => current === 'recommended' ? 'price' : 'recommended')}
         >
           <Ionicons name="swap-vertical" size={22} color="#17212C" />
-          <Text style={styles.controlLabel}>{sortMode === 'price' ? 'Price' : 'Sort'}</Text>
+          <Text style={styles.controlLabel}>{sortMode === 'price' ? t('Price') : t('Sort')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.controlButton, featuredOnly && styles.controlButtonActive]}
@@ -213,7 +215,7 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
           onPress={() => setFeaturedOnly((current) => !current)}
         >
           <Ionicons name="options-outline" size={23} color="#17212C" />
-          <Text style={styles.controlLabel}>{featuredOnly ? 'Featured' : 'Filter'}</Text>
+          <Text style={styles.controlLabel}>{featuredOnly ? t('Featured') : t('Filter')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.controlButton}
@@ -221,7 +223,7 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
           onPress={() => router.push('/map')}
         >
           <Ionicons name="map-outline" size={23} color="#17212C" />
-          <Text style={styles.controlLabel}>Map</Text>
+          <Text style={styles.controlLabel}>{t('Map')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -231,7 +233,9 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.summary}>
-          {resultsLoading ? 'Finding stays…' : `${displayedResultCount} propert${displayedResultCount === 1 ? 'y' : 'ies'}`}
+          {resultsLoading
+            ? t('Finding stays')
+            : `${displayedResultCount} ${displayedResultCount === 1 ? t('property') : t('properties')}`}
         </Text>
         {!aiSearch && error ? (
           <>
@@ -242,16 +246,16 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
               accessibilityRole="button"
               disabled={loading}
             >
-              <Text style={styles.retryText}>{loading ? 'Retrying…' : 'Retry'}</Text>
+              <Text style={styles.retryText}>{loading ? `${t('Retrying')}…` : t('Retry')}</Text>
             </TouchableOpacity>
           </>
         ) : null}
         {!resultsLoading && (aiSearch ? !aiSearch.error : !error) && sortedResults.length === 0 ? (
           <View style={styles.noResults}>
             <Ionicons name="bed-outline" size={34} color="#798899" />
-            <Text style={styles.noResultsTitle}>{aiSearch ? 'No matching stays found' : 'No stays found'}</Text>
+            <Text style={styles.noResultsTitle}>{aiSearch ? t('No matching stays found') : t('No stays found')}</Text>
             <Text style={styles.noResultsText}>
-              {aiSearch ? 'Try a different description or adjust your search.' : 'Try a different destination or turn off the Featured filter.'}
+              {aiSearch ? t('Try a different description or adjust your search.') : t('Try a different destination or turn off the Featured filter.')}
             </Text>
           </View>
         ) : null}
@@ -315,13 +319,13 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
                     {beachFront ? (
                       <View style={styles.detailLine}>
                         <Ionicons name="sunny-outline" size={17} color="#29323C" />
-                        <Text style={styles.detailText} numberOfLines={1}>{beachFront}</Text>
+                        <Text style={styles.detailText} numberOfLines={1}>{translateDatabaseFeature(beachFront, language)}</Text>
                       </View>
                     ) : null}
 
                     {room ? (
                       <Text style={styles.roomDescription} numberOfLines={1}>
-                        <Text style={styles.roomType}>{room.type || 'Room'}:</Text>
+                        <Text style={styles.roomType}>{room.type || t('Room')}:</Text>
                         {room.capacity_guests ? ` Up to ${room.capacity_guests} guests` : ''}
                       </Text>
                     ) : null}

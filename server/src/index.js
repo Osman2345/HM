@@ -501,15 +501,19 @@ app.get('/api/ai/status', (_req, res) => {
 
 app.post('/api/ai/recommend', async (req, res) => {
   const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+  const userLanguage = req.body?.userLanguage ?? 'en';
   if (!query) {
     return res.status(400).json({ error: 'Query required' });
+  }
+  if (!['en', 'fr', 'es'].includes(userLanguage)) {
+    return res.status(400).json({ error: 'userLanguage must be en, fr, or es.' });
   }
   if (query.length > 500) {
     return res.status(400).json({ error: 'Query must be 500 characters or fewer.' });
   }
 
   try {
-    return res.json(await getRecommendations(query));
+    return res.json(await getRecommendations(query, userLanguage));
   } catch (error) {
     if (error?.code === 'HOTEL_DATABASE_NOT_CONFIGURED') {
       return res.status(503).json({

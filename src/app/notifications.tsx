@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { getCached, invalidateCached, loadCached } from '@/lib/query-cache';
 import { archiveRecords, loadArchivedRecordIds } from '@/lib/record-archive';
 import { confirmDestructiveAction } from '@/lib/confirm-destructive-action';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 type NotificationRow = {
   id: string;
@@ -18,6 +19,7 @@ type NotificationRow = {
 };
 
 export default function NotificationsScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const session = useAuthStore((state: { session: { user: { id: string } } | null }) => state.session);
   const [items, setItems] = useState<NotificationRow[]>([]);
@@ -199,12 +201,12 @@ export default function NotificationsScreen() {
         <View style={styles.headerActions}>
           {unreadCount > 0 ? (
             <TouchableOpacity onPress={() => void markAllRead()} accessibilityRole="button">
-              <Text style={styles.markAll}>Mark all read</Text>
+              <Text style={styles.markAll}>{t('Mark all read')}</Text>
             </TouchableOpacity>
           ) : null}
           {items.length > 0 ? (
             <TouchableOpacity onPress={clearNotifications} accessibilityRole="button" disabled={archiving}>
-              <Text style={styles.markAll}>{archiving ? 'Clearing…' : 'Clear all'}</Text>
+              <Text style={styles.markAll}>{archiving ? `${t('Clearing')}…` : t('Clear all')}</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -213,14 +215,14 @@ export default function NotificationsScreen() {
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {loading && items.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyText}>Loading your updates…</Text>
+          <Text style={styles.emptyText}>{t('Loading your updates')}…</Text>
         </View>
       ) : null}
       {!loading && items.length === 0 && !error ? (
         <View style={styles.emptyCard}>
           <View style={styles.emptyIcon}><Ionicons name="notifications-outline" size={25} color="#4B5563" /></View>
-          <Text style={styles.emptyTitle}>You’re all caught up</Text>
-          <Text style={styles.emptyText}>Booking and payment updates will show up here.</Text>
+          <Text style={styles.emptyTitle}>{t('You’re all caught up')}</Text>
+          <Text style={styles.emptyText}>{t('Booking and payment updates will show up here.')}</Text>
         </View>
       ) : null}
 
@@ -244,7 +246,7 @@ export default function NotificationsScreen() {
             <Text style={styles.date}>{new Date(item.created_at).toLocaleString()}</Text>
             {item.booking_id ? (
               <View style={styles.bookingLink}>
-                <Text style={styles.bookingLinkText}>View booking</Text>
+                <Text style={styles.bookingLinkText}>{t('View booking')}</Text>
                 <Ionicons name="arrow-forward" size={14} color="#4B5563" />
               </View>
             ) : null}

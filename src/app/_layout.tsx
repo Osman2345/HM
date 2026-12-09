@@ -5,6 +5,7 @@ import { Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/auth.store';
+import { LanguageProvider } from '@/i18n/LanguageProvider';
 
 export default function RootLayout() {
   const initialize = useAuthStore((state: { initialize: () => Promise<void> }) => state.initialize);
@@ -18,7 +19,9 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <SafeAreaView style={styles.safeArea} edges={Platform.OS === 'web' ? [] : ['top']}>
           <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false }} />
+          <LanguageProvider>
+            <Stack screenOptions={{ headerShown: false }} />
+          </LanguageProvider>
         </SafeAreaView>
       </SafeAreaProvider>
     </GestureHandlerRootView>

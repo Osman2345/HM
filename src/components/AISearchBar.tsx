@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { buildBackendUrl } from '@/lib/backend';
+import { useLanguage } from '@/i18n/LanguageProvider';
 
 export type AIHotelResult = {
   id: string;
@@ -61,6 +62,7 @@ export default function AISearchBar({
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const { language, t } = useLanguage();
 
   const askAI = async () => {
     if (!query.trim() || loading) return;
@@ -72,7 +74,7 @@ export default function AISearchBar({
       const response = await requestJson(buildBackendUrl('/api/ai/recommend'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: query.trim() }),
+        body: JSON.stringify({ query: query.trim(), userLanguage: language }),
       });
       onSearchStateChange({
         loading: false,
@@ -96,19 +98,19 @@ export default function AISearchBar({
     <View style={styles.container}>
       <View style={styles.searchBar}>
         <TextInput
-          accessibilityLabel="Ask SL ASK about hotels and rooms"
+          accessibilityLabel={t('Ask AI')}
           value={query}
           onChangeText={setQuery}
           onSubmitEditing={() => void askAI()}
           returnKeyType="search"
-          placeholder="Ask SL ASK... e.g. compare rooms at LIA"
+          placeholder={`${t('Ask SL ASK...')} e.g. compare rooms at LIA`}
           placeholderTextColor="#718096"
           style={styles.input}
           maxLength={500}
         />
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="Ask SL ASK"
+          accessibilityLabel={t('Ask AI')}
           style={[styles.askButton, loading && styles.disabledButton]}
           onPress={() => void askAI()}
           disabled={loading || !query.trim()}
@@ -116,12 +118,12 @@ export default function AISearchBar({
           {loading ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
-            <Text style={styles.askButtonText}>Ask SL ASK</Text>
+            <Text style={styles.askButtonText}>{t('Ask AI')}</Text>
           )}
         </TouchableOpacity>
       </View>
 
-      {loading ? <Text style={styles.status}>Searching...</Text> : null}
+      {loading ? <Text style={styles.status}>{t('Searching...')}</Text> : null}
       {!loading && message ? (
         <Text accessibilityLiveRegion="polite" style={styles.status}>{message}</Text>
       ) : null}

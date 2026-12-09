@@ -97,6 +97,34 @@ export interface FavoriteRow {
   created_at: string;
 }
 
+export interface VendorPostRow {
+  id: string;
+  vendor_id: string;
+  hotel_id: string;
+  vendor_name: string;
+  caption: string;
+  image_urls: string[];
+  image_paths: string[];
+  visibility: 'shown' | 'hidden' | 'deleted';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VendorPostLikeRow {
+  post_id: string;
+  user_id: string;
+  created_at: string;
+}
+
+export interface VendorPostCommentRow {
+  id: string;
+  post_id: string;
+  user_id: string;
+  author_name: string;
+  comment: string;
+  created_at: string;
+}
+
 export interface ReviewRow {
   id: string;
   user_id: string;
@@ -333,6 +361,21 @@ export interface Database {
         Row: FavoriteRow;
         Insert: Partial<FavoriteRow>;
         Update: Partial<FavoriteRow>;
+      };
+      vendor_posts: {
+        Row: VendorPostRow;
+        Insert: Partial<VendorPostRow>;
+        Update: Partial<VendorPostRow>;
+      };
+      vendor_post_likes: {
+        Row: VendorPostLikeRow;
+        Insert: Partial<VendorPostLikeRow>;
+        Update: Partial<VendorPostLikeRow>;
+      };
+      vendor_post_comments: {
+        Row: VendorPostCommentRow;
+        Insert: Partial<VendorPostCommentRow>;
+        Update: Partial<VendorPostCommentRow>;
       };
       reviews: {
         Row: ReviewRow;

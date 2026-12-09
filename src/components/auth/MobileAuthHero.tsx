@@ -12,7 +12,7 @@ export default function MobileAuthHero() {
       <View pointerEvents="none" style={[styles.ring, styles.ringLarge, { top: 36, right: -width * 0.52 }]} />
       <View pointerEvents="none" style={[styles.ring, styles.ringMedium, { top: 75, right: -width * 0.34 }]} />
       <Link href="/(tabs)" asChild>
-        <TouchableOpacity style={[styles.brand, { top: 18 }]} accessibilityRole="link" accessibilityLabel="SL Stay home">
+        <TouchableOpacity style={StyleSheet.flatten([styles.brand, { top: 18 }])} accessibilityRole="link" accessibilityLabel="SL Stay home">
           <Image source={require('../../../assets/images/icon.png')} style={styles.brandIcon} accessibilityLabel="SL Stay logo" />
           <View>
             <Text style={styles.brandName}>

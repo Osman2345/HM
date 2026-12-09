@@ -273,19 +273,23 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
           const freeCancellation = /free cancellation|free cancelation|fully refundable/i.test(hotel.policies ?? '');
 
           return (
-            <View key={hotel.id} style={[styles.card, desktopWeb && styles.webCard]}>
+            <View key={hotel.id} style={[styles.card, desktopWeb && styles.webCard, !desktopWeb && styles.mobileCard]}>
               <Link prefetch href={{ pathname: '/hotel/[id]', params: { id: hotel.id } }} asChild>
                 <TouchableOpacity style={StyleSheet.flatten([styles.cardMain, desktopWeb && styles.webCardMain])} activeOpacity={0.92}>
-                  <View style={[styles.imageWrap, desktopWeb && styles.webImageWrap]}>
+                  <View style={[styles.imageWrap, desktopWeb && styles.webImageWrap, !desktopWeb && styles.mobileImageWrap]}>
                     {imageUri ? (
-                      <Image source={{ uri: imageUri }} style={[styles.hotelImage, desktopWeb && styles.webHotelImage]} resizeMode="cover" />
+                      <Image
+                        source={{ uri: imageUri }}
+                        style={[styles.hotelImage, desktopWeb && styles.webHotelImage, !desktopWeb && styles.mobileHotelImage]}
+                        resizeMode="cover"
+                      />
                     ) : (
-                      <View style={[styles.imageFallback, desktopWeb && styles.webHotelImage]}>
+                      <View style={[styles.imageFallback, desktopWeb && styles.webHotelImage, !desktopWeb && styles.mobileHotelImage]}>
                         <Ionicons name="business-outline" size={35} color="#9BA8B6" />
                       </View>
                     )}
                   </View>
-                  <View style={[styles.hotelDetails, desktopWeb && styles.webHotelDetails]}>
+                  <View style={[styles.hotelDetails, desktopWeb && styles.webHotelDetails, !desktopWeb && styles.mobileHotelDetails]}>
                     <Text style={styles.hotelName} numberOfLines={2}>{hotel.name}</Text>
                     <View style={styles.badgesRow}>
                       {hotel.featured ? (
@@ -348,7 +352,7 @@ function SearchResults({ initialQuery }: { initialQuery: string }) {
                 </TouchableOpacity>
               </Link>
               <TouchableOpacity
-                style={styles.favoriteButton}
+                style={[styles.favoriteButton, !desktopWeb && styles.mobileFavoriteButton]}
                 onPress={() => void toggleFavorite(hotel)}
                 activeOpacity={0.75}
                 accessibilityRole="button"
@@ -528,6 +532,11 @@ const styles = StyleSheet.create({
     borderBottomColor: '#DDE1E5',
     backgroundColor: '#FFFFFF',
   },
+  mobileCard: {
+    minHeight: 0,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
   webCards: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -557,6 +566,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#EDF1F5',
   },
+  mobileImageWrap: {
+    width: '35%',
+    minWidth: 96,
+    maxWidth: 142,
+    minHeight: 176,
+  },
   webImageWrap: {
     width: '100%',
     height: 170,
@@ -566,6 +581,9 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     minHeight: 218,
+  },
+  mobileHotelImage: {
+    minHeight: 176,
   },
   webHotelImage: {
     minHeight: 170,
@@ -582,6 +600,11 @@ const styles = StyleSheet.create({
     paddingLeft: 12,
     paddingRight: 14,
     alignItems: 'flex-start',
+  },
+  mobileHotelDetails: {
+    minWidth: 0,
+    paddingLeft: 10,
+    paddingRight: 34,
   },
   webHotelDetails: {
     flex: 1,
@@ -713,5 +736,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 18,
     backgroundColor: '#FFFFFF',
+  },
+  mobileFavoriteButton: {
+    top: 12,
+    right: 12,
   },
 });

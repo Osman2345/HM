@@ -46,6 +46,7 @@ const adminItems = [
 const vendorItems = [
   { label: 'Dashboard', href: '/(vendor)/dashboard', icon: 'grid-outline' },
   { label: 'Hotels', href: '/(vendor)/hotels', icon: 'business-outline' },
+  { label: 'My Posts', href: '/(vendor)/posts', icon: 'images-outline' },
   { label: 'Bookings', href: '/(vendor)/bookings', icon: 'calendar-outline' },
   { label: 'Earnings', href: '/(vendor)/payouts', icon: 'wallet-outline' },
   { label: 'Settings', href: '/(vendor)/profile', icon: 'person-outline' },

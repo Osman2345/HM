@@ -127,13 +127,13 @@ withdrawals, and account controls. Apply
 plan payments, and hotel-count limits, then apply
 `0031_monime_test_payment_verification.sql` for Monime test-mode paid booking
 and simulated earnings, followed by
-`0032_monime_test_payment_simulation.sql` to simulate `mon_test_` booking
-payments as Le 1 pending TEST transactions without calling Monime. The TEST PIN
-is `1234`; live tokens continue to use Monime checkout. Apply
+`0032_monime_test_payment_simulation.sql` for sandbox payment handling. TEST
+payments use Monime's sandbox and move no real money; live tokens use hosted
+Monime Checkout. Apply
 `0033_booking_voucher_pgcrypto_search_path.sql` to ensure payment confirmation
 can access pgcrypto when issuing booking vouchers. Apply
 `0034_admin_test_fund_release.sql` to enable the admin release action for paid
-Le 1 TEST bookings; it updates the vendor's eligible wallet balance without
+TEST bookings; it updates the vendor's eligible wallet balance without
 transferring real funds. Apply `0035_test_payment_method_details.sql` to store
 the selected TEST wallet label and phone number on its payment record. All
 active vendors then use the same
@@ -145,8 +145,10 @@ Apply `0036_reserved_not_paid_payment_status.sql` and
 `0037_vendor_commission_due.sql` for Pay-at-Hotel commission tracking. Then
 apply `0038_remove_vendor_pro_listing_gate.sql` to remove any legacy one-time
 PRO payment trigger and plan-based listing cap that may still be active in an
-existing database. Approved-vendor and property-ownership checks remain
-enforced.
+existing database. Apply `0039_monime_test_payment_amount.sql` so sandbox
+payments use the booking's actual total. Apply
+`0051_monime_live_checkout.sql` to make new bookings non-test by default for
+LIVE payments. Approved-vendor and property-ownership checks remain enforced.
 
 To delete a user, use **Authentication → Users** in the Supabase dashboard, or
 delete the matching row from `public.users` after applying migration 0008. If
@@ -166,11 +168,12 @@ Configure the backend:
    (not `mon_test_`) and Space IDs start with `spc-`. Add the signing secret
    for your Live webhook as `MONIME_WEBHOOK_SECRET`. Keep
    `MONIME_MODE=LIVE`, `MONIME_CURRENCY=SLE`, and
-   `MONIME_API_VERSION=caph.2025-08-23`. For TEST simulation, use a
-   `mon_test_` token and set `MONIME_MODE=TEST`; the app simulates a Le 1
-   payment using PIN `1234` without calling Monime or moving money. The
-   simulated vendor earnings remain pending until an administrator releases
-   them. Live credentials continue to use Monime checkout. The backend rejects
+   `MONIME_API_VERSION=caph.2025-08-23`. For sandbox payments, use a
+   `mon_test_` token and set `MONIME_MODE=TEST`; the app uses Monime's sandbox
+   payment codes and does not move real money. Test vendor earnings remain pending
+   until an administrator releases them. Live credentials use hosted Monime
+   Checkout for the actual booking amount, with card and mobile-money options
+   enabled when available in your Monime Space. The backend rejects
    a mode/token mismatch and `/api/health` reports the mode loaded by the
    running server. Do not mix test and live credentials.
 3. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in that same backend-only file
@@ -178,25 +181,28 @@ Configure the backend:
    must be enabled for the same Supabase project; existing installations may
    keep using    `SUPABASE_SERVICE_ROLE_KEY` for a legacy service-role JWT. Set
    `PAYMENT_CALLBACK_URL` to
-   `https://<your-public-backend-host>/api/payments/return`. Monime requires a
-   public HTTPS return URL; the backend redirects that URL into the app's
-   `hotelmanagement://payment/callback` route.
+   `https://sl-stays-frontend.onrender.com/payment-success`. Monime returns
+   the customer directly to the Expo success route; booking state is confirmed
+   against the backend.
 4. In the Monime **Live** dashboard, register
-   `https://<your-public-backend-host>/api/payments/monime-webhook` as a
+   `https://sl-stays-backend.onrender.com/api/webhooks/monime` as a
    webhook URL, subscribe to `checkout_session.completed`,
    `checkout_session.cancelled`, and `checkout_session.expired`, and use that
    webhook's signing secret for `MONIME_WEBHOOK_SECRET`. The backend verifies
    the signature and re-fetches the session from Monime before changing the
-   payment status. A local `localhost` URL is not reachable by Monime.
+   payment status.
 5. Start the backend with `npm run server`. Set
    `EXPO_PUBLIC_BACKEND_URL` in the project-root `.env` to the backend's
    reachable LAN or deployed HTTPS URL so the app can call it.
+   In Render's frontend Static Site settings, add a Rewrite rule from `/*` to
+   `/index.html` so direct Expo Router links load the app shell.
 
 Live mode processes real payments. Confirm the Live Space, currency,
 settlement details, webhook secret, and production HTTPS backend before
 accepting customer payments. The app redirects customers to Monime Checkout
 and verifies the checkout session against Monime's API before marking a
-booking paid. Never put `MONIME_ACCESS_TOKEN`, `SUPABASE_SECRET_KEY`, or
+booking paid. Card processing must also be enabled and approved for your Monime
+Space. Never put `MONIME_ACCESS_TOKEN`, `SUPABASE_SECRET_KEY`, or
 `SUPABASE_SERVICE_ROLE_KEY` in the project-root `.env`, an `EXPO_PUBLIC_*` variable,
 `server/.env.example`, or app code.
 

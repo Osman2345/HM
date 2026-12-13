@@ -26,7 +26,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '',
       googleMapsEmbedKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_EMBED_KEY ?? '',
       googleMapsWebKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_API_KEY ?? '',
-      backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL ?? 'http://localhost:3000',
+      backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL ?? 'https://sl-stays-backend.onrender.com',
     },
   };
 };

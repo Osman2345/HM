@@ -29,13 +29,16 @@ app.get('/api/status', (_req, res) => {
   res.json({ status: 'OK', uptime: process.uptime() });
 });
 
-const port = Number(process.env.PORT || 3000);
+const port = process.env.PORT || 3000;
 const { getAIConfig } = require('./config/ai');
 const { getRecommendations } = require('./ai-recommendations');
-const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:8081,exp://localhost:8081,http://127.0.0.1:8081')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const allowedOrigins = Array.from(new Set([
+  'https://sl-stays-frontend.onrender.com',
+  ...(process.env.ALLOWED_ORIGINS || 'http://localhost:8081,exp://localhost:8081,http://127.0.0.1:8081')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+]));
 const isPrivateDevelopmentOrigin = (origin) => {
   if (process.env.NODE_ENV === 'production') return false;
   try {
@@ -66,7 +69,10 @@ app.use(
   }),
 );
 
-app.use('/api/payments/monime-webhook', express.raw({ type: 'application/json', limit: '1mb' }));
+app.use(
+  ['/api/payments/monime-webhook', '/api/webhooks/monime'],
+  express.raw({ type: 'application/json', limit: '1mb' }),
+);
 app.use(express.json({ limit: '1mb' }));
 
 const authEmailCooldowns = new Map();
@@ -648,9 +654,38 @@ const getOwnedBooking = async (bookingId, userId) => {
   }
 
   const rows = await supabaseAdminRequest(
-    `bookings?id=eq.${encodeURIComponent(bookingId)}&user_id=eq.${encodeURIComponent(userId)}&select=id,user_id,total_price,payment_status,booking_status,payment_method,created_at,is_test&limit=1`,
+    `bookings?id=eq.${encodeURIComponent(bookingId)}&user_id=eq.${encodeURIComponent(userId)}&select=id,user_id,hotel_id,total_price,payment_status,booking_status,payment_method,created_at,is_test,hotels(name)&limit=1`,
   );
   return rows?.[0] ?? null;
+};
+
+const reconcileBookingAfterMonimePayment = async (bookingId) => {
+  const rows = await supabaseAdminRequest(
+    `bookings?id=eq.${encodeURIComponent(bookingId)}&payment_method=eq.monime&select=id,payment_status,booking_status&limit=1`,
+  );
+  const booking = rows?.[0];
+  if (!booking) {
+    throw new Error('Booking for Monime payment was not found');
+  }
+  if (booking.payment_status === 'paid' && booking.booking_status !== 'pending') {
+    return;
+  }
+
+  const body = {
+    payment_status: 'paid',
+    ...(booking.booking_status === 'pending' ? { booking_status: 'confirmed' } : {}),
+  };
+  const updated = await supabaseAdminRequest(
+    `bookings?id=eq.${encodeURIComponent(bookingId)}&payment_method=eq.monime`,
+    {
+      method: 'PATCH',
+      body,
+      prefer: 'return=representation',
+    },
+  );
+  if (!updated?.length) {
+    throw new Error('Booking could not be updated after Monime confirmed payment');
+  }
 };
 
 const getPaymentByReference = async (reference) => {
@@ -663,6 +698,19 @@ const getPaymentByReference = async (reference) => {
 const getPaymentBySessionId = async (sessionId) => {
   const rows = await supabaseAdminRequest(
     `payments?provider_session_id=eq.${encodeURIComponent(sessionId)}&select=id,booking_id,amount,status,provider_reference,provider_session_id,payment_method&limit=1`,
+  );
+  return rows?.[0] ?? null;
+};
+
+const getPaymentForVerification = async (identifier) => {
+  const byReference = await getPaymentByReference(identifier);
+  if (byReference) return byReference;
+
+  const bySessionId = await getPaymentBySessionId(identifier);
+  if (bySessionId) return bySessionId;
+
+  const rows = await supabaseAdminRequest(
+    `payments?id=eq.${encodeURIComponent(identifier)}&select=id,booking_id,amount,status,provider_reference,provider_session_id,payment_method&limit=1`,
   );
   return rows?.[0] ?? null;
 };
@@ -919,7 +967,7 @@ app.get('/api/health', (_req, res) => {
   }
 });
 
-app.get('/api/payments/return', (req, res) => {
+const handleMonimePaymentReturn = (req, res) => {
   const { reference, bookingId, status } = req.query;
   if (
     typeof reference !== 'string'
@@ -931,12 +979,24 @@ app.get('/api/payments/return', (req, res) => {
     return res.status(400).send('Invalid payment return details');
   }
 
-  const appUrl = new URL('hotelmanagement://payment/callback');
+  const callbackBase = process.env.PAYMENT_CALLBACK_URL;
+  if (!callbackBase) {
+    return res.status(503).send('Payment return URL is not configured');
+  }
+  let appUrl;
+  try {
+    appUrl = new URL('/payment-success', callbackBase);
+  } catch (_error) {
+    return res.status(500).send('Payment return URL is invalid');
+  }
   appUrl.searchParams.set('reference', reference);
   appUrl.searchParams.set('bookingId', bookingId);
   appUrl.searchParams.set('status', status);
   return res.redirect(302, appUrl.toString());
-});
+};
+
+app.get('/api/payments/return', handleMonimePaymentReturn);
+app.post('/api/payments/return', handleMonimePaymentReturn);
 
 const getPlatformSettings = async () => {
   const rows = await supabaseAdminRequest(
@@ -1228,6 +1288,20 @@ app.post('/api/payments/create', async (req, res) => {
       return res.status(500).json({ ok: false, error: 'Monime Checkout currently requires MONIME_CURRENCY=SLE' });
     }
 
+    if (booking.is_test !== (mode === 'TEST')) {
+      const updatedBookings = await supabaseAdminRequest(
+        `bookings?id=eq.${encodeURIComponent(booking.id)}&user_id=eq.${encodeURIComponent(user.id)}&payment_status=neq.paid`,
+        {
+          method: 'PATCH',
+          body: { is_test: mode === 'TEST' },
+          prefer: 'return=representation',
+        },
+      );
+      if (!updatedBookings?.length) {
+        return res.status(409).json({ ok: false, error: 'Booking payment state changed. Refresh and try again.' });
+      }
+    }
+
     await supabaseAdminRequest('payments', {
       method: 'POST',
       body: {
@@ -1243,7 +1317,7 @@ app.post('/api/payments/create', async (req, res) => {
     try {
       const callbackBase = process.env.PAYMENT_CALLBACK_URL;
       if (!callbackBase) {
-        throw new Error('Set PAYMENT_CALLBACK_URL to the public HTTPS /api/payments/return endpoint before accepting Monime payments');
+        throw new Error('Set PAYMENT_CALLBACK_URL to the public HTTPS frontend URL before accepting Monime payments');
       }
       let callbackEndpoint;
       try {
@@ -1255,7 +1329,7 @@ app.post('/api/payments/create', async (req, res) => {
         throw new Error('PAYMENT_CALLBACK_URL must use HTTPS');
       }
       const callbackUrl = (status) => {
-        const url = new URL(callbackEndpoint);
+        const url = new URL('/payment-success', callbackEndpoint);
         url.searchParams.set('reference', reference);
         url.searchParams.set('bookingId', booking.id);
         url.searchParams.set('status', status);
@@ -1311,6 +1385,10 @@ app.post('/api/payments/create', async (req, res) => {
           callbackState: reference,
           successUrl: callbackUrl('success'),
           cancelUrl: callbackUrl('cancelled'),
+          paymentOptions: {
+            card: { disable: false },
+            momo: { disable: false },
+          },
           lineItems: [
             {
               type: 'custom',
@@ -1368,11 +1446,24 @@ app.post('/api/payments/create', async (req, res) => {
   }
 });
 
-app.post('/api/payments/verify', async (req, res) => {
-  const reference = typeof req.body?.reference === 'string' ? req.body.reference : '';
+const handlePaymentVerification = async (req, res) => {
+  const source = req.method === 'GET' ? req.query : req.body;
+  const identifier = [
+    source?.reference,
+    source?.paymentReference,
+    source?.payment_reference,
+    source?.transactionId,
+    source?.transaction_id,
+    source?.paymentId,
+    source?.payment_id,
+    source?.sessionId,
+    source?.session_id,
+  ].find((value) => typeof value === 'string' && value.trim());
+  const requestedBookingId = [source?.bookingId, source?.booking_id]
+    .find((value) => typeof value === 'string' && value.trim());
 
-  if (!reference) {
-    return res.status(400).json({ ok: false, error: 'reference is required' });
+  if (!identifier) {
+    return res.status(400).json({ ok: false, error: 'A payment reference or ID is required' });
   }
 
   let user;
@@ -1383,9 +1474,12 @@ app.post('/api/payments/verify', async (req, res) => {
     if (!user?.id) {
       return res.status(401).json({ ok: false, error: 'Sign in is required to verify payment' });
     }
-    payment = await getPaymentByReference(reference);
+    payment = await getPaymentForVerification(identifier);
     if (!payment) {
       return res.status(404).json({ ok: false, error: 'Payment reference was not found' });
+    }
+    if (requestedBookingId && requestedBookingId !== payment.booking_id) {
+      return res.status(403).json({ ok: false, error: 'Payment does not match the supplied booking' });
     }
     booking = await getOwnedBooking(payment.booking_id, user.id);
     if (!booking) {
@@ -1399,87 +1493,69 @@ app.post('/api/payments/verify', async (req, res) => {
     });
   }
 
-  if (payment.payment_method === 'monime') {
-    try {
-      if (payment.status === 'paid') {
-        return res.json(
-          createResponse('Monime payment was already verified', {
-            success: true,
-            verified: true,
-            data: { reference, status: 'success' },
-          }),
-        );
-      }
-      const { paymentStatus, providerStatus } = await getMonimeCheckoutState(payment);
+  if (payment.payment_method !== 'monime') {
+    return res.status(400).json({ ok: false, error: 'Unsupported payment provider for this transaction' });
+  }
 
-      const { mode } = getMonimeConfig();
+  try {
+    const { mode, currency } = getMonimeConfig();
+    let paymentStatus = payment.status;
+    let providerStatus = payment.status;
+
+    if (payment.status !== 'paid') {
+      const providerState = await getMonimeCheckoutState(payment);
+      paymentStatus = providerState.paymentStatus;
+      providerStatus = providerState.providerStatus;
+
       if (paymentStatus === 'paid' && mode === 'TEST') {
         await supabaseAdminRequest('rpc/mark_monime_test_payment_paid', {
           method: 'POST',
-          body: { p_reference: reference },
+          body: { p_reference: payment.provider_reference },
         });
-        console.log('Test mode - bypassing webhook, updated vendor directly');
-        return res.json(
-          createResponse('Test payment verified and recorded', {
-            success: true,
-            verified: true,
-            data: {
-              reference,
-              status: 'success',
-              providerStatus,
-              mode: 'TEST',
-              amount: Math.round(Number(payment.amount) * 100),
-              currency: process.env.MONIME_CURRENCY || 'SLE',
-            },
-          }),
-        );
+      } else if (paymentStatus !== 'pending' && paymentStatus !== payment.status) {
+        await updatePaymentStatus(payment.provider_reference, paymentStatus);
       }
-
-      if (paymentStatus === 'paid' && mode === 'LIVE') {
-        return res.json(
-          createResponse('Waiting for webhook', {
-            success: true,
-            verified: false,
-            data: {
-              reference,
-              status: 'pending',
-              providerStatus,
-              mode: 'LIVE',
-            },
-          }),
-        );
-      }
-
-      if (payment.status !== paymentStatus && paymentStatus !== 'pending' && mode === 'TEST') {
-        await updatePaymentStatus(reference, paymentStatus);
-      }
-
-      return res.json(
-        createResponse('Monime payment status verified', {
-          success: true,
-          verified: paymentStatus === 'paid',
-          data: {
-            reference,
-            status: paymentStatus === 'paid' ? 'success' : paymentStatus,
-            providerStatus,
-            amount: Math.round(Number(payment.amount) * 100),
-            currency: process.env.MONIME_CURRENCY || 'SLE',
-          },
-        }),
-      );
-    } catch (error) {
-      console.error('Unable to verify Monime payment:', error);
-      return res.status(502).json({
-        ok: false,
-        error: error instanceof Error ? error.message : 'Monime verification request failed',
-      });
     }
+
+    if (paymentStatus === 'paid') {
+      await reconcileBookingAfterMonimePayment(payment.booking_id);
+    }
+
+    const updatedBooking = await getOwnedBooking(payment.booking_id, user.id);
+    const updatedPayment = await getPaymentByReference(payment.provider_reference);
+    const status = updatedPayment?.status === 'paid' || paymentStatus === 'paid'
+      ? 'success'
+      : updatedPayment?.status ?? paymentStatus;
+
+    return res.json(
+      createResponse('Monime payment status verified', {
+        success: true,
+        verified: status === 'success',
+        booking: updatedBooking,
+        data: {
+          reference: payment.provider_reference,
+          status,
+          providerStatus,
+          mode,
+          amount: Math.round(Number(payment.amount) * 100),
+          currency,
+          booking: updatedBooking,
+        },
+      }),
+    );
+  } catch (error) {
+    console.error('Unable to verify Monime payment:', error);
+    return res.status(502).json({
+      ok: false,
+      error: error instanceof Error ? error.message : 'Monime verification request failed',
+    });
   }
+};
 
-  return res.status(400).json({ ok: false, error: 'Unsupported payment provider for this transaction' });
-});
+app.get('/api/payments/verify', handlePaymentVerification);
+app.post('/api/payments/verify', handlePaymentVerification);
 
-app.post('/api/payments/monime-webhook', async (req, res) => {
+const handleMonimeWebhook = async (req, res) => {
   let mode;
   try {
     ({ mode } = getMonimeConfig());
@@ -1540,6 +1616,9 @@ app.post('/api/payments/monime-webhook', async (req, res) => {
     if (paymentStatus !== 'pending' && payment.status !== paymentStatus) {
       await updatePaymentStatus(payment.provider_reference, paymentStatus);
     }
+    if (paymentStatus === 'paid') {
+      await reconcileBookingAfterMonimePayment(payment.booking_id);
+    }
 
     return res.status(200).json({
       ok: true,
@@ -1554,7 +1633,9 @@ app.post('/api/payments/monime-webhook', async (req, res) => {
       error: error instanceof Error ? error.message : 'Unable to process Monime webhook',
     });
   }
-});
+};
+
+app.post(['/api/payments/monime-webhook', '/api/webhooks/monime'], handleMonimeWebhook);
 
 if (require.main === module) {
   app.listen(port, '0.0.0.0', () => {

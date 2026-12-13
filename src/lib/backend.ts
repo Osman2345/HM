@@ -332,8 +332,18 @@ type PaymentResponse = {
   amount?: number;
   currency?: string;
   status?: string;
-  data?: { status?: string };
+  verified?: boolean;
+  booking?: PaymentBooking;
+  data?: { status?: string; booking?: PaymentBooking };
   [key: string]: unknown;
+};
+
+export type PaymentBooking = {
+  id: string;
+  total_price: number | string | null;
+  payment_status: string | null;
+  booking_status: string | null;
+  hotels?: { name?: string | null } | null;
 };
 
 const postPaymentRequest = async (
@@ -393,6 +403,43 @@ const postPaymentRequest = async (
   return payload;
 };
 
+const getPaymentRequest = async (path: string, timeoutMs = 8000): Promise<PaymentResponse> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const url = buildBackendUrl(path);
+  let response: Response;
+  try {
+    let headers = await getAuthorizationHeaders();
+    response = await fetch(url, { headers, signal: controller.signal });
+    if (response.status === 401) {
+      headers = await getAuthorizationHeaders(true);
+      response = await fetch(url, { headers, signal: controller.signal });
+    }
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Payment status verification timed out. Refresh to try again.');
+    }
+    if (error instanceof TypeError) {
+      throw new Error('Cannot reach the payment server. Check your connection and try again.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const responseText = await response.text();
+  let payload: PaymentResponse;
+  try {
+    payload = responseText ? JSON.parse(responseText) as PaymentResponse : {};
+  } catch {
+    throw new Error(`The payment server returned an unreadable response (HTTP ${response.status}).`);
+  }
+  if (!response.ok || !payload.success) {
+    throw new Error(payload.error || `Unable to verify payment (HTTP ${response.status}).`);
+  }
+  return payload;
+};
+
 export const createBackendPayment = async ({ bookingId }: { bookingId: string }) => {
   const payload = await postPaymentRequest('/api/payments/create', { bookingId });
 
@@ -431,4 +478,14 @@ export const verifyBackendPayment = async (
   }
 
   return payload;
+};
+
+export const verifyBackendPaymentByGet = async (
+  identifier: string,
+  bookingId?: string,
+  timeoutMs?: number,
+) => {
+  const query = new URLSearchParams({ reference: identifier });
+  if (bookingId) query.set('bookingId', bookingId);
+  return getPaymentRequest(`/api/payments/verify?${query.toString()}`, timeoutMs);
 };

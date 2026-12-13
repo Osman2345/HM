@@ -124,8 +124,9 @@ export default function BookingsScreen() {
   }, [loadBookings, userId]);
 
   useFocusEffect(useCallback(() => {
+    if (userId) invalidateCached(`bookings:${userId}`);
     void loadBookings();
-  }, [loadBookings]));
+  }, [loadBookings, userId]));
 
   const performCancellation = async (booking: BookingRow) => {
     setCancellingId(booking.id);
@@ -373,6 +374,7 @@ export default function BookingsScreen() {
             {visibleBookings.map((booking) => {
               const cancelled = booking.booking_status === 'cancelled';
               const paid = booking.payment_status === 'paid';
+              const confirmed = paid || booking.booking_status === 'confirmed';
               const cancellable = !cancelled
                 && !paid
                 && ['pending', 'confirmed'].includes(booking.booking_status);
@@ -398,7 +400,7 @@ export default function BookingsScreen() {
                             ]}>
                               {booking.booking_status === 'cancelled'
                                 ? t('Cancelled')
-                                : booking.booking_status === 'confirmed'
+                                : confirmed
                                   ? t('Confirmed')
                                   : booking.booking_status === 'pending'
                                     ? t('Pending')

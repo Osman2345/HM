@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBackendPayment, verifyBackendPayment } from '@/lib/backend';
 import { supabase } from '@/lib/supabase';
+import { invalidateCached } from '@/lib/query-cache';
 import { useLanguage } from '@/i18n/LanguageProvider';
 
 const HOLD_DURATION_MS = 15 * 60 * 1000;
@@ -108,16 +109,16 @@ export default function BookingDetailsScreen() {
     }
   }, [bookingId]);
 
-  useEffect(() => {
-    const initialLoad = setTimeout(() => void loadBooking(), 0);
-    return () => clearTimeout(initialLoad);
-  }, [loadBooking]);
+  useFocusEffect(useCallback(() => {
+    void loadBooking();
+  }, [loadBooking]));
 
   useEffect(() => {
     if (!activePaymentReference) return;
     let isMounted = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const pollUntil = Date.now() + HOLD_DURATION_MS;
+    let retryDelayMs = 5000;
     const verifyPayment = async () => {
       let isTerminal = false;
       try {
@@ -126,6 +127,9 @@ export default function BookingDetailsScreen() {
         const status = String(response?.data?.status ?? 'pending').toLowerCase();
         setPaymentStatus(status);
         setPaymentVerifyError(null);
+        if (['success', 'paid'].includes(status)) {
+          invalidateCached('bookings:');
+        }
         isTerminal = ['success', 'paid', 'failed', 'refunded'].includes(status);
         if (['failed', 'refunded'].includes(status)) {
           setActivePaymentReference(null);
@@ -138,8 +142,11 @@ export default function BookingDetailsScreen() {
       } finally {
         if (isMounted) setVerifyingPayment(false);
       }
-      if (isMounted && isTestPayment && !isTerminal && Date.now() < pollUntil) {
-        retryTimer = setTimeout(() => void verifyPayment(), 5000);
+      if (isMounted && !isTerminal && Date.now() < pollUntil) {
+        retryTimer = setTimeout(() => void verifyPayment(), retryDelayMs);
+        if (!isTestPayment) {
+          retryDelayMs = Math.min(retryDelayMs * 2, 30000);
+        }
       }
     };
     void verifyPayment();

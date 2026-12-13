@@ -104,20 +104,30 @@ unregistered API key, verify the key is copied from the same project's
 Dashboard > Settings > API Keys and restart the backend. Never put secret keys
 in the mobile app or a public Expo environment variable.
 
-Set `MONIME_MODE=TEST` with a `mon_test_` token for demo payments, or
-`MONIME_MODE=LIVE` with Live credentials. A TEST token does not call Monime:
-the app simulates a Le 1 payment using the TEST PIN `1234`, records it as
-pending, and moves no money. Vendor earnings remain pending until an
-administrator releases the TEST funds. Live credentials continue to use
-Monime checkout and its configured return URL and webhook.
+Set `MONIME_MODE=TEST` with a `mon_test_` token for sandbox payments, or
+`MONIME_MODE=LIVE` with Live credentials. TEST mode uses Monime's sandbox
+payment codes and does not move real money; test earnings remain pending until
+an administrator releases them. LIVE mode creates Monime Checkout sessions for
+the actual booking total and supports card and mobile-money options when those
+methods are enabled for your Monime Space.
 
-For Monime payments, set `PAYMENT_CALLBACK_URL` in `server/.env` to
-`https://<your-public-backend-host>/api/payments/return`. This public HTTPS
-endpoint redirects Safari back into the app after checkout. Also register
-`https://<your-public-backend-host>/api/payments/monime-webhook` in Monime and
-subscribe it to checkout completed, cancelled, and expired events for Live
-mode; the signed webhook updates the payment record even if the customer does
-not return to the app.
+Set `PAYMENT_CALLBACK_URL=https://sl-stays-frontend.onrender.com/payment-success`
+in `server/.env`. Monime redirects customers directly to the frontend success
+screen. In the Monime dashboard, register
+`https://sl-stays-backend.onrender.com/api/webhooks/monime` and
+subscribe it to checkout completed, cancelled, and expired events for LIVE
+mode. The signed webhook and authenticated verification endpoint both update
+the payment and booking, including when a customer closes checkout before
+returning.
+
+In the Render frontend Static Site settings, add a **Rewrite** rule with source
+`/*` and destination `/index.html`. The Expo web build uses single-page output;
+this lets direct links such as `/payment-success` load the Expo Router app.
+
+Before accepting LIVE payments, enable card payments in your Monime Space and
+confirm your account is approved for card processing. Monime controls card
+availability and settlement eligibility; setting the checkout option alone
+cannot activate card processing for an account.
 
 ## 7. Configure password reset links
 

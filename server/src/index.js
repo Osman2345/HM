@@ -1664,6 +1664,16 @@ app.post('/api/withdrawals/execute', async (req, res) => {
     if (!method) {
       return res.status(400).json({ ok: false, error: 'Add a withdrawal method before withdrawing.' });
     }
+    let phoneDigits = String(method.phone_number || '').replace(/\D/g, '');
+    if (phoneDigits.startsWith('00')) phoneDigits = phoneDigits.slice(2);
+    else if (phoneDigits.length === 9 && phoneDigits.startsWith('0')) phoneDigits = `232${phoneDigits.slice(1)}`;
+    else if (!phoneDigits.startsWith('232') && phoneDigits.length >= 8 && phoneDigits.length <= 10) {
+      phoneDigits = `232${phoneDigits}`;
+    }
+    const normalizedPhone = `+${phoneDigits}`;
+    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
+      return res.status(400).json({ ok: false, error: 'The saved mobile-money number is invalid. Update it using digits only.' });
+    }
 
     const paidBookings = await supabaseAdminRequest(
       'bookings?payment_status=eq.paid&select=id',
@@ -1709,7 +1719,7 @@ app.post('/api/withdrawals/execute', async (req, res) => {
         destination: {
           type: 'momo',
           providerId,
-          phoneNumber: String(method.phone_number),
+          phoneNumber: normalizedPhone,
         },
         metadata: {
           purpose: 'SL Stay wallet withdrawal',

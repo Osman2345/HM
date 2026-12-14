@@ -10,6 +10,14 @@ type DialogMode = 'method' | 'withdrawal' | null;
 
 const formatMoney = (value: number) => `Le ${Number(value || 0).toLocaleString('en-SL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const providerName = (provider: WithdrawalProvider) => provider === 'orange_money' ? 'Orange Money' : 'AfriMoney';
+const normalizePhoneNumber = (value: string) => {
+  let digits = value.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  else if (digits.length === 9 && digits.startsWith('0')) digits = `232${digits.slice(1)}`;
+  else if (!digits.startsWith('232') && digits.length >= 8 && digits.length <= 10) digits = `232${digits}`;
+  return `+${digits}`;
+};
 
 export default function WalletControls() {
   const [wallet, setWallet] = useState<WalletSummaryRow | null>(null);
@@ -42,7 +50,8 @@ export default function WalletControls() {
   }, [loadWallet]));
 
   const saveMethod = async () => {
-    if (!phone.trim()) {
+    const normalizedPhone = normalizePhoneNumber(phone);
+    if (!normalizedPhone || normalizedPhone.length < 9 || normalizedPhone.length > 16) {
       setError('Enter the mobile money number for withdrawals.');
       return;
     }
@@ -51,7 +60,7 @@ export default function WalletControls() {
     setNotice(null);
     const { error: saveError } = await supabase.rpc('save_withdrawal_method', {
       p_provider: provider,
-      p_phone_number: phone.trim(),
+      p_phone_number: normalizedPhone,
     });
     if (saveError) {
       setError(saveError.message);

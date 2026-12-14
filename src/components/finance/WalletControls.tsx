@@ -36,13 +36,15 @@ export default function WalletControls() {
     const { data, error: walletError } = await supabase.rpc('get_my_wallet_summary');
     if (walletError) {
       setError(walletError.message);
-    } else {
-      const current = data?.[0] ?? null;
-      setWallet(current);
-      if (current?.provider) setProvider(current.provider);
-      if (current?.phone_number) setPhone(current.phone_number);
+      setLoading(false);
+      return null;
     }
+    const current = data?.[0] ?? null;
+    setWallet(current);
+    if (current?.provider) setProvider(current.provider);
+    if (current?.phone_number) setPhone(current.phone_number);
     setLoading(false);
+    return current as WalletSummaryRow | null;
   }, []);
 
   useFocusEffect(useCallback(() => {
@@ -73,8 +75,9 @@ export default function WalletControls() {
   };
 
   const requestWithdrawal = async () => {
-    const value = Number(amount);
-    if (!Number.isFinite(value) || value <= 0) {
+    const rawValue = Number(amount);
+    const value = Number.isFinite(rawValue) ? Math.round(rawValue * 100) / 100 : 0;
+    if (!Number.isFinite(rawValue) || rawValue !== value || value <= 0) {
       setError('Enter a withdrawal amount greater than zero.');
       return;
     }
@@ -132,10 +135,11 @@ export default function WalletControls() {
     setDialog('method');
   };
 
-  const openWithdrawalDialog = () => {
+  const openWithdrawalDialog = async () => {
     setError(null);
     setNotice(null);
-    setAmount(String(wallet?.available_balance ?? ''));
+    const current = await loadWallet();
+    setAmount(String(current?.available_balance ?? ''));
     setDialog('withdrawal');
   };
 

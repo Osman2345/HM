@@ -1,3 +1,18 @@
+alter table public.withdrawal_requests
+  drop constraint if exists withdrawal_requests_status_check;
+
+update public.withdrawal_requests
+set status = case
+  when status in ('pending', 'approved', 'processing') then 'processing'
+  when status in ('rejected', 'failed') then 'failed'
+  when status = 'paid' then 'paid'
+  else 'failed'
+end;
+
+alter table public.withdrawal_requests
+  add constraint withdrawal_requests_status_check
+  check (status in ('processing', 'paid', 'failed'));
+
 update public.withdrawal_methods
 set phone_number =
   case

@@ -184,6 +184,7 @@ export default function BookingDetailsScreen() {
     && !holdExpired;
   const canPay = booking?.payment_method === 'monime'
     && !paymentComplete
+    && !['completed', 'checked_out', 'no_show'].includes(booking?.booking_status?.toLowerCase() ?? '')
     && (!activePaymentReference || (isTestPayment && !paymentCode))
     && (!paymentFailed && !bookingCancelled || canRecoverFailedTestPayment)
     && !noShow

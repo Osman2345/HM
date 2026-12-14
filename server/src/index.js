@@ -1262,11 +1262,14 @@ app.post('/api/payments/create', async (req, res) => {
     if (booking.payment_method !== 'monime') {
       return res.status(409).json({ ok: false, error: 'This booking is set to pay at the hotel.' });
     }
-    if (['cancelled', 'completed', 'checked_out', 'no_show'].includes(booking.booking_status)) {
-      return res.status(409).json({ ok: false, error: 'Payment is not available for this booking' });
-    }
     if (booking.payment_status === 'failed' || booking.payment_status === 'refunded') {
       return res.status(409).json({ ok: false, error: 'This booking hold was released after payment failed. Create a new booking to check availability again.' });
+    }
+    if (booking.booking_status === 'cancelled') {
+      return res.status(409).json({ ok: false, error: 'This booking was cancelled. Create a new booking to continue.' });
+    }
+    if (['completed', 'checked_out', 'no_show'].includes(booking.booking_status)) {
+      return res.status(409).json({ ok: false, error: 'Payment is not available because this booking is already completed or closed.' });
     }
 
     const bookingCreatedAt = Date.parse(booking.created_at);
@@ -1644,8 +1647,9 @@ app.post('/api/withdrawals/execute', async (req, res) => {
       return res.status(401).json({ ok: false, error: 'A valid sign-in session is required.' });
     }
 
-    const amount = Number(req.body?.amount);
-    if (!Number.isFinite(amount) || amount <= 0 || amount !== Math.round(amount * 100) / 100) {
+    const rawAmount = Number(req.body?.amount);
+    const amount = Number.isFinite(rawAmount) ? Math.round(rawAmount * 100) / 100 : 0;
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount !== amount) {
       return res.status(400).json({ ok: false, error: 'Enter a valid withdrawal amount.' });
     }
 
@@ -1702,9 +1706,15 @@ app.post('/api/withdrawals/execute', async (req, res) => {
     );
     const withdrawnInSystem = (withdrawalRows ?? [])
       .reduce((sum, withdrawal) => sum + Number(withdrawal.amount || 0), 0);
-    const netAvailable = Math.max(0, availableBalance - withdrawnInSystem);
+    const netAvailable = Math.max(
+      0,
+      Math.round((availableBalance - withdrawnInSystem) * 100) / 100,
+    );
     if (amount > netAvailable) {
-      return res.status(400).json({ ok: false, error: 'Withdrawal amount exceeds your available balance.' });
+      return res.status(400).json({
+        ok: false,
+        error: `Withdrawal amount exceeds your available balance of ${netAvailable.toFixed(2)} SLE.`,
+      });
     }
 
     const providerId = method.provider === 'orange_money' ? 'm17' : 'm18';

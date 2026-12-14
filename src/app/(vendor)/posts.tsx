@@ -39,6 +39,20 @@ type VendorPost = {
   hotels: { name: string; city: string; rooms: HotelOption['rooms'] } | null;
 };
 
+type PostComment = {
+  id: string;
+  post_id: string;
+  author_name: string;
+  comment: string;
+  hidden: boolean;
+  created_at: string;
+};
+
+type PostEngagement = {
+  likeCount: number;
+  comments: PostComment[];
+};
+
 type ExistingPhoto = { url: string; path: string };
 const MAX_POST_PHOTOS = 5;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -58,6 +72,7 @@ export default function VendorPostsScreen() {
   const userId = useAuthStore((state) => state.session?.user.id ?? null);
   const [hotels, setHotels] = useState<HotelOption[]>([]);
   const [posts, setPosts] = useState<VendorPost[]>([]);
+  const [engagement, setEngagement] = useState<Record<string, PostEngagement>>({});
   const [selectedHotelId, setSelectedHotelId] = useState('');
   const [caption, setCaption] = useState('');
   const [existingPhotos, setExistingPhotos] = useState<ExistingPhoto[]>([]);
@@ -101,8 +116,35 @@ export default function VendorPostsScreen() {
       ]);
       if (hotelResult.error) throw hotelResult.error;
       if (postResult.error) throw postResult.error;
+      const nextPosts = (postResult.data ?? []) as VendorPost[];
       setHotels((hotelResult.data ?? []) as HotelOption[]);
-      setPosts((postResult.data ?? []) as VendorPost[]);
+      setPosts(nextPosts);
+
+      const postIds = nextPosts.map((post) => post.id);
+      if (postIds.length) {
+        const [likeResult, commentResult] = await Promise.all([
+          supabase.from('vendor_post_likes').select('post_id').in('post_id', postIds),
+          supabase
+            .from('vendor_post_comments')
+            .select('id, post_id, author_name, comment, hidden, created_at')
+            .in('post_id', postIds)
+            .order('created_at', { ascending: true }),
+        ]);
+        if (likeResult.error) throw likeResult.error;
+        if (commentResult.error) throw commentResult.error;
+
+        const likes = (likeResult.data ?? []) as { post_id: string }[];
+        const comments = (commentResult.data ?? []) as PostComment[];
+        setEngagement(Object.fromEntries(nextPosts.map((post) => [
+          post.id,
+          {
+            likeCount: likes.filter((like) => like.post_id === post.id).length,
+            comments: comments.filter((comment) => comment.post_id === post.id),
+          },
+        ])));
+      } else {
+        setEngagement({});
+      }
     } catch (caughtError) {
       setError(getFailureMessage(caughtError, 'Unable to load your posts.'));
     } finally {
@@ -277,6 +319,27 @@ export default function VendorPostsScreen() {
     setPosts((current) => current.map((item) => item.id === post.id ? { ...item, visibility } : item));
   };
 
+  const toggleCommentVisibility = async (postId: string, comment: PostComment) => {
+    setError(null);
+    const { error: updateError } = await supabase
+      .from('vendor_post_comments')
+      .update({ hidden: !comment.hidden })
+      .eq('id', comment.id);
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+    setEngagement((current) => ({
+      ...current,
+      [postId]: {
+        likeCount: current[postId]?.likeCount ?? 0,
+        comments: (current[postId]?.comments ?? []).map((item) =>
+          item.id === comment.id ? { ...item, hidden: !item.hidden } : item
+        ),
+      },
+    }));
+  };
+
   if (Platform.OS !== 'web') {
     return <View style={styles.noticeScreen}><Text style={styles.noticeTitle}>Post management is available on the vendor web app.</Text></View>;
   }
@@ -397,38 +460,76 @@ export default function VendorPostsScreen() {
           <Text style={styles.mutedText}>Create a post above to share an approved hotel with customers.</Text>
         </View>
       ) : null}
-      {posts.map((post) => (
-        <View key={post.id} style={styles.postCard}>
-          <Image source={{ uri: post.image_urls[0] }} style={styles.postImage} resizeMode="cover" />
-          <View style={styles.postCopy}>
-            <View style={styles.postTitleRow}>
-              <View style={styles.optionCopy}>
-                <Text style={styles.hotelLabel}>{post.hotels?.name ?? 'Hotel'}</Text>
-                <Text style={styles.mutedText}>{post.hotels?.city ?? ''}</Text>
+      {posts.map((post) => {
+        const postEngagement = engagement[post.id] ?? { likeCount: 0, comments: [] };
+        const visibleCommentCount = postEngagement.comments.filter((comment) => !comment.hidden).length;
+        return (
+          <View key={post.id} style={styles.postCard}>
+            <Image source={{ uri: post.image_urls[0] }} style={styles.postImage} resizeMode="cover" />
+            <View style={styles.postCopy}>
+              <View style={styles.postTitleRow}>
+                <View style={styles.optionCopy}>
+                  <Text style={styles.hotelLabel}>{post.hotels?.name ?? 'Hotel'}</Text>
+                  <Text style={styles.mutedText}>{post.hotels?.city ?? ''}</Text>
+                </View>
+                <Text style={[styles.visibility, post.visibility === 'shown' ? styles.shown : styles.hidden]}>
+                  {post.visibility === 'shown' ? 'Shown' : 'Hidden'}
+                </Text>
               </View>
-              <Text style={[styles.visibility, post.visibility === 'shown' ? styles.shown : styles.hidden]}>
-                {post.visibility === 'shown' ? 'Shown' : 'Hidden'}
-              </Text>
-            </View>
-            <Text style={styles.postCaption} numberOfLines={3}>{post.caption || 'No caption'}</Text>
-            {getPrice(post.hotels?.rooms ?? null) !== null ? (
-              <Text style={styles.priceLabel}>Le {getPrice(post.hotels?.rooms ?? null)?.toLocaleString()} per night · from hotel rates</Text>
-            ) : null}
-            <View style={styles.postActions}>
-              <TouchableOpacity onPress={() => startEditing(post)} style={styles.actionButton}>
-                <Ionicons name="create-outline" size={16} color="#344054" /><Text style={styles.actionText}>Edit</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => void toggleVisibility(post)} style={styles.actionButton}>
-                <Ionicons name={post.visibility === 'shown' ? 'eye-off-outline' : 'eye-outline'} size={16} color="#344054" />
-                <Text style={styles.actionText}>{post.visibility === 'shown' ? 'Hide' : 'Show'}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => void deletePost(post)} style={styles.actionButton}>
-                <Ionicons name="trash-outline" size={16} color="#B42318" /><Text style={[styles.actionText, styles.deleteText]}>Delete</Text>
-              </TouchableOpacity>
+              <Text style={styles.postCaption} numberOfLines={3}>{post.caption || 'No caption'}</Text>
+              {getPrice(post.hotels?.rooms ?? null) !== null ? (
+                <Text style={styles.priceLabel}>Le {getPrice(post.hotels?.rooms ?? null)?.toLocaleString()} per night · from hotel rates</Text>
+              ) : null}
+              <View style={styles.engagementSummary}>
+                <View style={styles.engagementStat}>
+                  <Ionicons name="heart" size={15} color="#D92D45" />
+                  <Text style={styles.engagementText}>{postEngagement.likeCount} {postEngagement.likeCount === 1 ? 'like' : 'likes'}</Text>
+                </View>
+                <View style={styles.engagementStat}>
+                  <Ionicons name="chatbubble" size={15} color="#475467" />
+                  <Text style={styles.engagementText}>{visibleCommentCount} visible comments</Text>
+                </View>
+              </View>
+              {postEngagement.comments.length ? (
+                <View style={styles.commentList}>
+                  {postEngagement.comments.map((comment) => (
+                    <View key={comment.id} style={[styles.commentItem, comment.hidden && styles.commentHidden]}>
+                      <View style={styles.commentCopy}>
+                        <Text style={styles.commentAuthor}>{comment.author_name}</Text>
+                        <Text style={styles.commentText}>{comment.comment}</Text>
+                        <Text style={styles.commentTime}>{new Date(comment.created_at).toLocaleString()}</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => void toggleCommentVisibility(post.id, comment)}
+                        style={styles.commentAction}
+                        accessibilityRole="button"
+                        accessibilityLabel={comment.hidden ? 'Show comment' : 'Hide comment'}
+                      >
+                        <Ionicons name={comment.hidden ? 'eye-outline' : 'eye-off-outline'} size={16} color="#475467" />
+                        <Text style={styles.commentActionText}>{comment.hidden ? 'Show' : 'Hide'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.noComments}>No comments yet</Text>
+              )}
+              <View style={styles.postActions}>
+                <TouchableOpacity onPress={() => startEditing(post)} style={styles.actionButton}>
+                  <Ionicons name="create-outline" size={16} color="#344054" /><Text style={styles.actionText}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => void toggleVisibility(post)} style={styles.actionButton}>
+                  <Ionicons name={post.visibility === 'shown' ? 'eye-off-outline' : 'eye-outline'} size={16} color="#344054" />
+                  <Text style={styles.actionText}>{post.visibility === 'shown' ? 'Hide post' : 'Show post'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => void deletePost(post)} style={styles.actionButton}>
+                  <Ionicons name="trash-outline" size={16} color="#B42318" /><Text style={[styles.actionText, styles.deleteText]}>Delete</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
-        </View>
-      ))}
+        );
+      })}
     </ScrollView>
   );
 }
@@ -479,6 +580,19 @@ const styles = StyleSheet.create({
   shown: { color: '#067647', backgroundColor: '#ECFDF3' },
   hidden: { color: '#475467', backgroundColor: '#F2F4F7' },
   postCaption: { color: '#344054', fontSize: 13, lineHeight: 19 },
+  engagementSummary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14, paddingVertical: 8, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#EAECF0' },
+  engagementStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  engagementText: { color: '#475467', fontSize: 12, fontWeight: '700' },
+  commentList: { gap: 8 },
+  commentItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 10, borderRadius: 9, backgroundColor: '#F8FAFC' },
+  commentHidden: { opacity: 0.72, backgroundColor: '#F2F4F7' },
+  commentCopy: { flex: 1, gap: 3 },
+  commentAuthor: { color: '#344054', fontSize: 12, fontWeight: '800' },
+  commentText: { color: '#475467', fontSize: 12, lineHeight: 18 },
+  commentTime: { color: '#98A2B3', fontSize: 10 },
+  commentAction: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, borderRadius: 8, backgroundColor: '#FFFFFF' },
+  commentActionText: { color: '#475467', fontSize: 11, fontWeight: '700' },
+  noComments: { color: '#98A2B3', fontSize: 12 },
   postActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 'auto' },
   actionButton: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 5 },
   actionText: { color: '#344054', fontSize: 12, fontWeight: '700' },

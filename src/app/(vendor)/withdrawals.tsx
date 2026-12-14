@@ -103,9 +103,9 @@ export default function VendorWithdrawalsScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void loadRequests(true)} />}
     >
       <Text style={styles.heading}>My withdrawals</Text>
-      <Text style={styles.subtitle}>Track the status of your mobile-money withdrawal requests.</Text>
+      <Text style={styles.subtitle}>Track direct mobile-money withdrawals sent to your number.</Text>
       <View style={styles.filters}>
-        {(['all', 'pending', 'approved', 'paid', 'rejected'] as const).map((status) => (
+        {(['all', 'processing', 'paid', 'failed'] as const).map((status) => (
           <TouchableOpacity key={status} accessibilityRole="button" style={[styles.filter, statusFilter === status && styles.filterSelected]} onPress={() => setStatusFilter(status)}>
             <Text style={[styles.filterText, statusFilter === status && styles.filterTextSelected]}>{status === 'all' ? 'All' : statusLabel(status)}</Text>
           </TouchableOpacity>
@@ -140,13 +140,11 @@ export default function VendorWithdrawalsScreen() {
 
 const statusStyle = (status: WithdrawalRequestRow['status']) => {
   switch (status) {
-    case 'pending':
-      return { color: '#C47A2C', backgroundColor: '#FFF3E5' };
-    case 'approved':
+    case 'processing':
       return { color: '#4B5563', backgroundColor: '#F3F4F6' };
     case 'paid':
       return { color: '#1F7A5A', backgroundColor: '#EAFBF5' };
-    case 'rejected':
+    case 'failed':
       return { color: '#B42318', backgroundColor: '#FDECEC' };
     default:
       return { color: '#64748B', backgroundColor: '#EEF2F7' };

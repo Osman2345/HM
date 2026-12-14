@@ -9,16 +9,14 @@ type Period = (typeof periods)[number];
 const formatMoney = (amount: number) =>
   new Intl.NumberFormat('en-SL', { style: 'currency', currency: 'SLL', maximumFractionDigits: 0 }).format(Number(amount) || 0);
 
-const withdrawalStatusStyle = (status: 'pending' | 'approved' | 'paid' | 'rejected') => {
+const withdrawalStatusStyle = (status: 'processing' | 'paid' | 'failed') => {
   switch (status) {
     case 'paid':
       return { color: '#1F7A5A', backgroundColor: '#EAFBF5' };
-    case 'approved':
+    case 'processing':
       return { color: '#4B5563', backgroundColor: '#F3F4F6' };
-    case 'rejected':
+    case 'failed':
       return { color: '#B42318', backgroundColor: '#FDECEC' };
-    default:
-      return { color: '#C47A2C', backgroundColor: '#FFF3E5' };
   }
 };
 

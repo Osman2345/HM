@@ -20,14 +20,12 @@ const escapeCsv = (value: unknown) => `"${String(value ?? '').replaceAll('"', '"
 
 export function withdrawalStatusLabel(status: string) {
   switch (status) {
-    case 'pending':
-      return 'Pending';
-    case 'approved':
-      return 'Approved';
+    case 'processing':
+      return 'Processing';
     case 'paid':
       return 'Paid';
-    case 'rejected':
-      return 'Rejected';
+    case 'failed':
+      return 'Failed';
     default:
       return status;
   }

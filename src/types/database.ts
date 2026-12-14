@@ -122,6 +122,7 @@ export interface VendorPostCommentRow {
   user_id: string;
   author_name: string;
   comment: string;
+  hidden: boolean;
   created_at: string;
 }
 
@@ -213,7 +214,7 @@ export interface BookingNoShowEventRow {
 }
 
 export type WithdrawalProvider = 'orange_money' | 'afri_money';
-export type WithdrawalStatus = 'pending' | 'approved' | 'paid' | 'rejected';
+export type WithdrawalStatus = 'processing' | 'paid' | 'failed';
 
 export interface WithdrawalMethodRow {
   owner_id: string;
@@ -243,7 +244,6 @@ export interface WithdrawalRequestRow {
 export interface WalletSummaryRow {
   earned_balance: number;
   available_balance: number;
-  reserved_withdrawals: number;
   withdrawn_total: number;
   provider: WithdrawalProvider | null;
   phone_number: string | null;
@@ -604,10 +604,6 @@ export interface Database {
       };
       request_withdrawal: {
         Args: { p_amount: number };
-        Returns: WithdrawalRequestRow;
-      };
-      admin_review_withdrawal: {
-        Args: { p_request_id: string; p_status: 'approved' | 'paid' | 'rejected'; p_admin_note?: string | null };
         Returns: WithdrawalRequestRow;
       };
       cancel_guest_booking: {

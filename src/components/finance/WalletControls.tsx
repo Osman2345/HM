@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { WalletSummaryRow, WithdrawalProvider } from '@/types/database';
+import { buildBackendUrl } from '@/lib/backend';
 import { supabase } from '@/lib/supabase';
 
 type DialogMode = 'method' | 'withdrawal' | null;
@@ -75,16 +76,45 @@ export default function WalletControls() {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const { error: requestError } = await supabase.rpc('request_withdrawal', { p_amount: value });
-    if (requestError) {
-      setError(requestError.message);
-    } else {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) throw new Error('Sign in again before withdrawing.');
+      const response = await fetch(buildBackendUrl('/api/withdrawals/execute'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ amount: value }),
+      });
+      const responseText = await response.text();
+      let payload: { ok?: boolean; status?: string; error?: string } = {};
+      try {
+        payload = responseText ? JSON.parse(responseText) as typeof payload : {};
+      } catch {
+        throw new Error(
+          response.status === 404
+            ? 'The withdrawal endpoint is not available on the current backend. Deploy the latest server and try again.'
+            : 'The withdrawal server returned an invalid response.',
+        );
+      }
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || 'Unable to withdraw.');
+      }
       setDialog(null);
       setAmount('');
-      setNotice('Withdrawal request submitted for admin processing.');
+      setNotice(
+        payload.status === 'paid'
+          ? `Withdrawal of ${formatMoney(value)} sent successfully.`
+          : `Withdrawal of ${formatMoney(value)} submitted successfully and is processing.`,
+      );
       await loadWallet();
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : 'Unable to withdraw.');
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   const openMethodDialog = () => {
@@ -115,7 +145,7 @@ export default function WalletControls() {
 
       <View style={styles.summaryRow}>
         <Text style={styles.summaryText}>Earned {formatMoney(wallet?.earned_balance ?? 0)}</Text>
-        <Text style={styles.summaryText}>Reserved {formatMoney(wallet?.reserved_withdrawals ?? 0)}</Text>
+        <Text style={styles.summaryText}>Withdrawn {formatMoney(wallet?.withdrawn_total ?? 0)}</Text>
       </View>
       <View style={styles.methodRow}>
         <Ionicons name="phone-portrait-outline" size={15} color="#64748B" />
@@ -143,7 +173,7 @@ export default function WalletControls() {
       </View>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
-      <Text style={styles.helper}>Transfers are requested here and marked paid by an admin after the mobile-money transfer is completed.</Text>
+      <Text style={styles.helper}>Transfers are submitted directly to your saved mobile-money account.</Text>
 
       <Modal visible={dialog !== null} transparent animationType="fade" onRequestClose={() => {
         if (!busy) setDialog(null);
@@ -152,7 +182,7 @@ export default function WalletControls() {
           <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>{dialog === 'method' ? 'Withdrawal method' : 'Request withdrawal'}</Text>
+                <Text style={styles.modalTitle}>{dialog === 'method' ? 'Withdrawal method' : 'Withdraw money'}</Text>
                 <TouchableOpacity accessibilityRole="button" onPress={() => !busy && setDialog(null)} disabled={busy}>
                   <Ionicons name="close" size={22} color="#64748B" />
                 </TouchableOpacity>
@@ -208,7 +238,7 @@ export default function WalletControls() {
                 onPress={() => void (dialog === 'method' ? saveMethod() : requestWithdrawal())}
               >
                 {busy ? <ActivityIndicator color="#FFFFFF" /> : null}
-                <Text style={styles.withdrawButtonText}>{busy ? 'Saving…' : dialog === 'method' ? 'Save method' : 'Submit withdrawal request'}</Text>
+                <Text style={styles.withdrawButtonText}>{busy ? 'Processing…' : dialog === 'method' ? 'Save method' : 'Withdraw now'}</Text>
               </TouchableOpacity>
             </View>
           </ScrollView>

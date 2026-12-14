@@ -675,7 +675,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(16, 24, 40, 0.48)',
   },
   modalScrim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   editorCard: {
     width: '100%',

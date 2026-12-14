@@ -886,8 +886,8 @@ const updatePaymentStatus = async (reference, status, testDetails) => {
 
 const getMonimeConfig = () => {
   const mode = String(process.env.MONIME_MODE || '').trim().toUpperCase();
-  if (!['TEST', 'LIVE'].includes(mode)) {
-    throw new Error('Set MONIME_MODE explicitly to TEST or LIVE in server/.env');
+  if (mode !== 'LIVE') {
+    throw new Error('MONIME_MODE must be LIVE. Test and simulated payments are disabled.');
   }
   const accessToken = process.env.MONIME_ACCESS_TOKEN;
   const spaceId = process.env.MONIME_SPACE_ID;
@@ -1636,6 +1636,133 @@ const handleMonimeWebhook = async (req, res) => {
 };
 
 app.post(['/api/payments/monime-webhook', '/api/webhooks/monime'], handleMonimeWebhook);
+
+app.post('/api/withdrawals/execute', async (req, res) => {
+  try {
+    const user = await authenticateRequest(req);
+    if (!user?.id) {
+      return res.status(401).json({ ok: false, error: 'A valid sign-in session is required.' });
+    }
+
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount !== Math.round(amount * 100) / 100) {
+      return res.status(400).json({ ok: false, error: 'Enter a valid withdrawal amount.' });
+    }
+
+    const profiles = await supabaseAdminRequest(
+      `users?id=eq.${encodeURIComponent(user.id)}&select=role,disabled&limit=1`,
+    );
+    const profile = profiles?.[0];
+    if (!profile || profile.disabled === true || !['admin', 'vendor'].includes(profile.role)) {
+      return res.status(403).json({ ok: false, error: 'Only active admin and vendor accounts can withdraw.' });
+    }
+
+    const methods = await supabaseAdminRequest(
+      `withdrawal_methods?owner_id=eq.${encodeURIComponent(user.id)}&select=provider,phone_number&limit=1`,
+    );
+    const method = methods?.[0];
+    if (!method) {
+      return res.status(400).json({ ok: false, error: 'Add a withdrawal method before withdrawing.' });
+    }
+
+    const paidBookings = await supabaseAdminRequest(
+      'bookings?payment_status=eq.paid&select=id',
+    );
+    const paidBookingIds = new Set((paidBookings ?? []).map((booking) => booking.id));
+    let availableBalance = 0;
+
+    if (profile.role === 'admin') {
+      const transactions = await supabaseAdminRequest(
+        'transactions?select=commission_amount,booking_id',
+      );
+      availableBalance = (transactions ?? [])
+        .filter((transaction) => paidBookingIds.has(transaction.booking_id))
+        .reduce((sum, transaction) => sum + Number(transaction.commission_amount || 0), 0);
+    } else {
+      const transactions = await supabaseAdminRequest(
+        `transactions?vendor_id=eq.${encodeURIComponent(user.id)}&vendor_payout_status=eq.eligible&select=hotel_payout_amount,booking_id`,
+      );
+      availableBalance = (transactions ?? [])
+        .filter((transaction) => paidBookingIds.has(transaction.booking_id))
+        .reduce((sum, transaction) => sum + Number(transaction.hotel_payout_amount || 0), 0);
+    }
+
+    const withdrawalRows = await supabaseAdminRequest(
+      `withdrawal_requests?requester_id=eq.${encodeURIComponent(user.id)}&status=in.(processing,paid)&select=amount`,
+    );
+    const withdrawnInSystem = (withdrawalRows ?? [])
+      .reduce((sum, withdrawal) => sum + Number(withdrawal.amount || 0), 0);
+    const netAvailable = Math.max(0, availableBalance - withdrawnInSystem);
+    if (amount > netAvailable) {
+      return res.status(400).json({ ok: false, error: 'Withdrawal amount exceeds your available balance.' });
+    }
+
+    const providerId = method.provider === 'orange_money' ? 'm17' : 'm18';
+    const payoutResponse = await monimeRequest('payouts', {
+      method: 'POST',
+      idempotencyKey: crypto.randomUUID(),
+      body: {
+        amount: {
+          currency: 'SLE',
+          value: Math.round(amount * 100),
+        },
+        destination: {
+          type: 'momo',
+          providerId,
+          phoneNumber: String(method.phone_number),
+        },
+        metadata: {
+          purpose: 'SL Stay wallet withdrawal',
+          requesterId: user.id,
+        },
+      },
+    });
+    const payout = payoutResponse?.result;
+    if (!payout?.id) {
+      throw new Error('Monime did not return a payout confirmation.');
+    }
+
+    const payoutStatus = String(payout.status || '').toLowerCase();
+    const status = ['completed', 'success', 'succeeded', 'paid'].includes(payoutStatus)
+      ? 'paid'
+      : payoutStatus === 'failed'
+        ? 'failed'
+        : 'processing';
+    const now = new Date().toISOString();
+    await supabaseAdminRequest('withdrawal_requests', {
+      method: 'POST',
+      prefer: 'return=minimal',
+      body: {
+        requester_id: user.id,
+        requester_role: profile.role,
+        amount,
+        currency: 'SLE',
+        provider: method.provider,
+        phone_number: method.phone_number,
+        status,
+        admin_note: payoutStatus === 'failed'
+          ? String(payout.failureDetail?.message || 'Monime payout failed.')
+          : `Monime payout ${payout.id}`,
+        reviewed_by: null,
+        reviewed_at: status === 'failed' ? now : null,
+        paid_at: status === 'paid' ? now : null,
+      },
+    });
+
+    return res.json({
+      ok: true,
+      status,
+      payoutId: payout.id,
+      amount,
+    });
+  } catch (error) {
+    console.error('Unable to execute withdrawal:', error);
+    return res.status(502).json({
+      ok: false,
+      error: error instanceof Error ? error.message : 'The mobile-money payout could not be processed.',
+    });
+  }
+});
 
 if (require.main === module) {
   app.listen(port, '0.0.0.0', () => {

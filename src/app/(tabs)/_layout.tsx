@@ -138,7 +138,13 @@ export default function TabsLayout() {
             tabBarIcon: ({ size, focused }) => <Ionicons name={focused ? 'newspaper' : 'newspaper-outline'} size={size} color={focused ? '#4B5563' : '#9CA3AF'} />,
           }}
         />
-        <Tabs.Screen name="favorites" options={{ href: desktopWeb ? '/(tabs)/favorites' : null }} />
+        <Tabs.Screen
+          name="favorites"
+          options={{
+            title: t('Saved'),
+            tabBarIcon: ({ size, focused }) => <Ionicons name={focused ? 'heart' : 'heart-outline'} size={size} color={focused ? '#4B5563' : '#9CA3AF'} />,
+          }}
+        />
         <Tabs.Screen
           name="bookings"
           options={{

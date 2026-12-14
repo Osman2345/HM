@@ -161,6 +161,7 @@ export default function CustomerFeedScreen() {
       .from('vendor_post_comments')
       .select('id, author_name, comment, created_at')
       .eq('post_id', post.id)
+      .eq('hidden', false)
       .order('created_at', { ascending: true });
     if (queryError) setCommentError(t('Unable to load comments'));
     else setComments((data ?? []) as PostComment[]);

@@ -1696,14 +1696,14 @@ app.post('/api/withdrawals/execute', async (req, res) => {
     }
 
     const paidBookings = await supabaseAdminRequest(
-      'bookings?payment_status=eq.paid&select=id,total_price,commission',
+      'bookings?payment_status=eq.paid&is_test=eq.false&select=id,total_price,commission',
     );
     const paidBookingIds = new Set((paidBookings ?? []).map((booking) => booking.id));
     let availableBalance = 0;
 
     if (profile.role === 'admin') {
       const transactions = await supabaseAdminRequest(
-        'transactions?select=commission_amount,booking_id',
+        'transactions?is_test=eq.false&select=commission_amount,booking_id',
       );
       const ledgerCommission = (transactions ?? [])
         .filter((transaction) => paidBookingIds.has(transaction.booking_id))
@@ -1721,7 +1721,7 @@ app.post('/api/withdrawals/execute', async (req, res) => {
       availableBalance = Math.max(ledgerCommission, calculatedCommission);
     } else {
       const transactions = await supabaseAdminRequest(
-        `transactions?vendor_id=eq.${encodeURIComponent(user.id)}&vendor_payout_status=eq.eligible&select=hotel_payout_amount,booking_id`,
+        `transactions?vendor_id=eq.${encodeURIComponent(user.id)}&vendor_payout_status=in.(eligible,paid)&is_test=eq.false&select=hotel_payout_amount,booking_id`,
       );
       availableBalance = (transactions ?? [])
         .filter((transaction) => paidBookingIds.has(transaction.booking_id))
@@ -1744,29 +1744,69 @@ app.post('/api/withdrawals/execute', async (req, res) => {
       });
     }
 
-    const providerId = method.provider === 'orange_money' ? 'm17' : 'm18';
-    const payoutResponse = await monimeRequest('payouts', {
+    const [reservation] = await supabaseAdminRequest('withdrawal_requests', {
       method: 'POST',
-      idempotencyKey: crypto.randomUUID(),
+      prefer: 'return=representation',
       body: {
-        amount: {
-          currency: 'SLE',
-          value: Math.round(amount * 100),
-        },
-        destination: {
-          type: 'momo',
-          providerId,
-          phoneNumber: normalizedPhone,
-        },
-        metadata: {
-          purpose: 'SL Stay wallet withdrawal',
-          requesterId: user.id,
-        },
+        requester_id: user.id,
+        requester_role: profile.role,
+        amount,
+        currency: 'SLE',
+        provider: method.provider,
+        phone_number: method.phone_number,
+        status: 'processing',
+        admin_note: 'Payout submission in progress',
+        reviewed_by: null,
+        reviewed_at: null,
+        paid_at: null,
       },
     });
-    const payout = payoutResponse?.result;
-    if (!payout?.id) {
-      throw new Error('Monime did not return a payout confirmation.');
+    if (!reservation?.id) {
+      throw new Error('Unable to reserve the withdrawal balance.');
+    }
+
+    const providerId = method.provider === 'orange_money' ? 'm17' : 'm18';
+    let payout;
+    try {
+      const payoutResponse = await monimeRequest('payouts', {
+        method: 'POST',
+        idempotencyKey: crypto.randomUUID(),
+        body: {
+          amount: {
+            currency: 'SLE',
+            value: Math.round(amount * 100),
+          },
+          destination: {
+            type: 'momo',
+            providerId,
+            phoneNumber: normalizedPhone,
+          },
+          metadata: {
+            purpose: 'SL Stay wallet withdrawal',
+            requesterId: user.id,
+            withdrawalRequestId: reservation.id,
+          },
+        },
+      });
+      payout = payoutResponse?.result;
+      if (!payout?.id) {
+        throw new Error('Monime did not return a payout confirmation.');
+      }
+    } catch (payoutError) {
+      await supabaseAdminRequest(
+        `withdrawal_requests?id=eq.${encodeURIComponent(reservation.id)}`,
+        {
+          method: 'PATCH',
+          prefer: 'return=minimal',
+          body: {
+            status: 'failed',
+            admin_note: payoutError instanceof Error ? payoutError.message : 'Monime payout failed.',
+            reviewed_at: new Date().toISOString(),
+            paid_at: null,
+          },
+        },
+      );
+      throw payoutError;
     }
 
     const payoutStatus = String(payout.status || '').toLowerCase();
@@ -1776,25 +1816,21 @@ app.post('/api/withdrawals/execute', async (req, res) => {
         ? 'failed'
         : 'processing';
     const now = new Date().toISOString();
-    await supabaseAdminRequest('withdrawal_requests', {
-      method: 'POST',
-      prefer: 'return=minimal',
-      body: {
-        requester_id: user.id,
-        requester_role: profile.role,
-        amount,
-        currency: 'SLE',
-        provider: method.provider,
-        phone_number: method.phone_number,
-        status,
-        admin_note: payoutStatus === 'failed'
-          ? String(payout.failureDetail?.message || 'Monime payout failed.')
-          : `Monime payout ${payout.id}`,
-        reviewed_by: null,
-        reviewed_at: status === 'failed' ? now : null,
-        paid_at: status === 'paid' ? now : null,
+    await supabaseAdminRequest(
+      `withdrawal_requests?id=eq.${encodeURIComponent(reservation.id)}`,
+      {
+        method: 'PATCH',
+        prefer: 'return=minimal',
+        body: {
+          status,
+          admin_note: payoutStatus === 'failed'
+            ? String(payout.failureDetail?.message || 'Monime payout failed.')
+            : `Monime payout ${payout.id}`,
+          reviewed_at: status === 'failed' ? now : null,
+          paid_at: status === 'paid' ? now : null,
+        },
       },
-    });
+    );
 
     return res.json({
       ok: true,

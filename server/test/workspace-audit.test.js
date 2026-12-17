@@ -10,6 +10,9 @@ const calculateCommission = (total, type, value) =>
     ? Math.min(total, value)
     : Math.round((total * value / 100 + Number.EPSILON) * 100) / 100;
 
+const calculateNetAvailable = (earned, withdrawn) =>
+  Math.max(0, Math.round((earned - withdrawn) * 100) / 100);
+
 const overlaps = (aStart, aEnd, bStart, bEnd) =>
   aStart < bEnd && bStart < aEnd;
 
@@ -48,6 +51,18 @@ test('commission calculation', async (t) => {
   });
   await t.test('fixed commission is capped at booking total', () => {
     assert.equal(calculateCommission(30, 'fixed_amount', 40), 30);
+  });
+});
+
+test('withdrawal balance calculation', async (t) => {
+  await t.test('paid customer earnings are immediately available', () => {
+    assert.equal(calculateNetAvailable(150, 0), 150);
+  });
+  await t.test('processing and paid withdrawals reduce the available balance', () => {
+    assert.equal(calculateNetAvailable(150, 40), 110);
+  });
+  await t.test('earned balance never becomes negative', () => {
+    assert.equal(calculateNetAvailable(30, 50), 0);
   });
 });
 

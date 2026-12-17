@@ -152,7 +152,7 @@ export default function VendorPayoutsScreen() {
             {payout.vendor_payout_status === 'eligible'
               ? 'Automatically available after the 24-hour checkout hold; withdrawal transfers are handled separately.'
               : payout.vendor_payout_status === 'paid'
-                ? 'Transferred by the platform.'
+                ? 'Credited to your balance. Withdraw it whenever you are ready.'
                 : 'Automatically available 24 hours after scheduled checkout.'}
           </Text>
           <Text style={styles.meta}>{new Date(payout.released_at ?? payout.created_at).toLocaleDateString()}</Text>

@@ -40,16 +40,7 @@ export default function WalletControls() {
       return null;
     }
     const current = data?.[0] ?? null;
-    if (current && Number(current.earned_balance) > 0 && Number(current.available_balance) <= 0) {
-      const earned = Number(current.earned_balance);
-      const withdrawn = Number(current.withdrawn_total);
-      setWallet({
-        ...current,
-        available_balance: Math.max(0, earned - withdrawn),
-      });
-    } else {
-      setWallet(current);
-    }
+    setWallet(current);
     if (current?.provider) setProvider(current.provider);
     if (current?.phone_number) setPhone(current.phone_number);
     setLoading(false);

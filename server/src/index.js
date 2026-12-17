@@ -668,6 +668,14 @@ const reconcileBookingAfterMonimePayment = async (bookingId) => {
     throw new Error('Booking for Monime payment was not found');
   }
   if (booking.payment_status === 'paid' && booking.booking_status !== 'pending') {
+    try {
+      await supabaseAdminRequest('rpc/ensure_paid_booking_transaction', {
+        method: 'POST',
+        body: { p_booking_id: bookingId },
+      });
+    } catch (error) {
+      console.error('Could not backfill paid booking transaction:', error);
+    }
     return;
   }
 
@@ -685,6 +693,14 @@ const reconcileBookingAfterMonimePayment = async (bookingId) => {
   );
   if (!updated?.length) {
     throw new Error('Booking could not be updated after Monime confirmed payment');
+  }
+  try {
+    await supabaseAdminRequest('rpc/ensure_paid_booking_transaction', {
+      method: 'POST',
+      body: { p_booking_id: bookingId },
+    });
+  } catch (error) {
+    console.error('Could not backfill paid booking transaction:', error);
   }
 };
 
@@ -1680,7 +1696,7 @@ app.post('/api/withdrawals/execute', async (req, res) => {
     }
 
     const paidBookings = await supabaseAdminRequest(
-      'bookings?payment_status=eq.paid&select=id',
+      'bookings?payment_status=eq.paid&select=id,total_price,commission',
     );
     const paidBookingIds = new Set((paidBookings ?? []).map((booking) => booking.id));
     let availableBalance = 0;
@@ -1689,9 +1705,20 @@ app.post('/api/withdrawals/execute', async (req, res) => {
       const transactions = await supabaseAdminRequest(
         'transactions?select=commission_amount,booking_id',
       );
-      availableBalance = (transactions ?? [])
+      const ledgerCommission = (transactions ?? [])
         .filter((transaction) => paidBookingIds.has(transaction.booking_id))
         .reduce((sum, transaction) => sum + Number(transaction.commission_amount || 0), 0);
+      const settings = await getPlatformSettings();
+      const calculatedCommission = (paidBookings ?? []).reduce((sum, booking) => {
+        const total = Number(booking.total_price || 0);
+        const storedCommission = Number(booking.commission || 0);
+        if (storedCommission > 0) return sum + storedCommission;
+        if (settings.commission_type === 'fixed_amount') {
+          return sum + Math.min(total, Number(settings.commission_value || 0));
+        }
+        return sum + Math.round((total * Number(settings.commission_value || 15)) / 100 * 100) / 100;
+      }, 0);
+      availableBalance = Math.max(ledgerCommission, calculatedCommission);
     } else {
       const transactions = await supabaseAdminRequest(
         `transactions?vendor_id=eq.${encodeURIComponent(user.id)}&vendor_payout_status=eq.eligible&select=hotel_payout_amount,booking_id`,

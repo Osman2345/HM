@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { WalletSummaryRow, WithdrawalProvider } from '@/types/database';
 import { buildBackendUrl } from '@/lib/backend';
@@ -40,7 +40,16 @@ export default function WalletControls() {
       return null;
     }
     const current = data?.[0] ?? null;
-    setWallet(current);
+    if (current && Number(current.earned_balance) > 0 && Number(current.available_balance) <= 0) {
+      const earned = Number(current.earned_balance);
+      const withdrawn = Number(current.withdrawn_total);
+      setWallet({
+        ...current,
+        available_balance: Math.max(0, earned - withdrawn),
+      });
+    } else {
+      setWallet(current);
+    }
     if (current?.provider) setProvider(current.provider);
     if (current?.phone_number) setPhone(current.phone_number);
     setLoading(false);
@@ -50,6 +59,13 @@ export default function WalletControls() {
   useFocusEffect(useCallback(() => {
     void loadWallet();
   }, [loadWallet]));
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      void loadWallet();
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [loadWallet]);
 
   const saveMethod = async () => {
     const normalizedPhone = normalizePhoneNumber(phone);
@@ -79,10 +95,6 @@ export default function WalletControls() {
     const value = Number.isFinite(rawValue) ? Math.round(rawValue * 100) / 100 : 0;
     if (!Number.isFinite(rawValue) || rawValue !== value || value <= 0) {
       setError('Enter a withdrawal amount greater than zero.');
-      return;
-    }
-    if (value > Number(wallet?.available_balance ?? 0)) {
-      setError('Withdrawal amount exceeds your available balance.');
       return;
     }
     setBusy(true);
@@ -139,7 +151,7 @@ export default function WalletControls() {
     setError(null);
     setNotice(null);
     const current = await loadWallet();
-    setAmount(String(current?.available_balance ?? ''));
+    setAmount(Number(current?.available_balance ?? 0) > 0 ? String(current?.available_balance ?? '') : '');
     setDialog('withdrawal');
   };
 

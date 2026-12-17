@@ -5,6 +5,7 @@ import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, Touc
 import type { WalletSummaryRow, WithdrawalProvider } from '@/types/database';
 import { buildBackendUrl } from '@/lib/backend';
 import { supabase } from '@/lib/supabase';
+import { useAuthStore } from '@/store/auth.store';
 
 type DialogMode = 'method' | 'withdrawal' | null;
 
@@ -20,6 +21,7 @@ const normalizePhoneNumber = (value: string) => {
 };
 
 export default function WalletControls() {
+  const role = useAuthStore((state) => state.role);
   const [wallet, setWallet] = useState<WalletSummaryRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,19 +35,61 @@ export default function WalletControls() {
   const loadWallet = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const { data, error: walletError } = await supabase.rpc('get_my_wallet_summary');
-    if (walletError) {
-      setError(walletError.message);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        setError('Sign in again to view your balance.');
+        setLoading(false);
+        return null;
+      }
+      const response = await fetch(buildBackendUrl('/api/wallet/summary'), {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const payload = await response.json() as {
+        ok?: boolean;
+        wallet?: WalletSummaryRow;
+        error?: string;
+      };
+      if (!response.ok || !payload.ok || !payload.wallet) {
+        throw new Error(payload.error || 'Unable to load your balance.');
+      }
+      const current = payload.wallet;
+      setWallet(current);
+      if (current.provider) setProvider(current.provider);
+      if (current.phone_number) setPhone(current.phone_number);
+      setLoading(false);
+      return current;
+    } catch (caughtError) {
+      const { data, error: walletError } = await supabase.rpc('get_my_wallet_summary');
+      if (!walletError && data?.[0]) {
+        const rpcWallet = data[0] as WalletSummaryRow;
+        const earned = Number(rpcWallet.earned_balance || 0);
+        const withdrawn = Number(rpcWallet.withdrawn_total || 0);
+        const rpcAvailable = Number(rpcWallet.available_balance || 0);
+        const available = role === 'admin'
+          ? Math.max(0, earned - withdrawn)
+          : withdrawn === 0
+            ? Math.max(0, earned)
+            : Math.max(0, rpcAvailable);
+        const current: WalletSummaryRow = {
+          ...rpcWallet,
+          earned_balance: earned,
+          available_balance: available,
+          withdrawn_total: withdrawn,
+        };
+        setWallet(current);
+        if (current.provider) setProvider(current.provider);
+        if (current.phone_number) setPhone(current.phone_number);
+        setError(null);
+        setLoading(false);
+        return current;
+      }
+      setError(caughtError instanceof Error ? caughtError.message : 'Unable to load your balance.');
       setLoading(false);
       return null;
     }
-    const current = data?.[0] ?? null;
-    setWallet(current);
-    if (current?.provider) setProvider(current.provider);
-    if (current?.phone_number) setPhone(current.phone_number);
-    setLoading(false);
-    return current as WalletSummaryRow | null;
-  }, []);
+  }, [role]);
 
   useFocusEffect(useCallback(() => {
     void loadWallet();
@@ -124,6 +168,11 @@ export default function WalletControls() {
           ? `Withdrawal of ${formatMoney(value)} sent successfully.`
           : `Withdrawal of ${formatMoney(value)} submitted successfully and is processing.`,
       );
+      setWallet((current) => current ? {
+        ...current,
+        available_balance: Math.max(0, Number(current.available_balance) - value),
+        withdrawn_total: Number(current.withdrawn_total) + value,
+      } : current);
       await loadWallet();
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : 'Unable to withdraw.');

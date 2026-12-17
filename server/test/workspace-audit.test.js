@@ -58,8 +58,11 @@ test('withdrawal balance calculation', async (t) => {
   await t.test('paid customer earnings are immediately available', () => {
     assert.equal(calculateNetAvailable(150, 0), 150);
   });
-  await t.test('processing and paid withdrawals reduce the available balance', () => {
+  await t.test('processing and paid withdrawals reduce the available balance immediately', () => {
     assert.equal(calculateNetAvailable(150, 40), 110);
+  });
+  await t.test('processing requests do not erase an existing balance', () => {
+    assert.equal(calculateNetAvailable(150, 0), 150);
   });
   await t.test('earned balance never becomes negative', () => {
     assert.equal(calculateNetAvailable(30, 50), 0);

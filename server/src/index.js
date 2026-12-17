@@ -1656,6 +1656,101 @@ const handleMonimeWebhook = async (req, res) => {
 
 app.post(['/api/payments/monime-webhook', '/api/webhooks/monime'], handleMonimeWebhook);
 
+app.get('/api/wallet/summary', async (req, res) => {
+  try {
+    const user = await authenticateRequest(req);
+    if (!user?.id) {
+      return res.status(401).json({ ok: false, error: 'A valid sign-in session is required.' });
+    }
+
+    const profiles = await supabaseAdminRequest(
+      `users?id=eq.${encodeURIComponent(user.id)}&select=role,disabled&limit=1`,
+    );
+    const profile = profiles?.[0];
+    if (!profile || profile.disabled === true || !['admin', 'vendor'].includes(profile.role)) {
+      return res.status(403).json({ ok: false, error: 'Only active admin and vendor accounts can view their wallet.' });
+    }
+
+    const paidBookings = await supabaseAdminRequest(
+      'bookings?payment_status=eq.paid&is_test=eq.false&select=id,hotel_id,total_price,commission',
+    );
+    const paidBookingIds = new Set((paidBookings ?? []).map((booking) => booking.id));
+    let earnedBalance = 0;
+    let availableBalance = 0;
+
+    if (profile.role === 'admin') {
+      const transactions = await supabaseAdminRequest(
+        'transactions?is_test=eq.false&select=commission_amount,booking_id',
+      );
+      const ledgerCommission = (transactions ?? [])
+        .filter((transaction) => paidBookingIds.has(transaction.booking_id))
+        .reduce((sum, transaction) => sum + Number(transaction.commission_amount || 0), 0);
+      const settings = await getPlatformSettings();
+      const calculatedCommission = (paidBookings ?? []).reduce((sum, booking) => {
+        const total = Number(booking.total_price || 0);
+        const storedCommission = Number(booking.commission || 0);
+        if (storedCommission > 0) return sum + storedCommission;
+        if (settings.commission_type === 'fixed_amount') {
+          return sum + Math.min(total, Number(settings.commission_value || 0));
+        }
+        return sum + Math.round((total * Number(settings.commission_value || 15)) / 100 * 100) / 100;
+      }, 0);
+      earnedBalance = Math.max(ledgerCommission, calculatedCommission);
+      availableBalance = earnedBalance;
+    } else {
+      const transactions = await supabaseAdminRequest(
+        `transactions?vendor_id=eq.${encodeURIComponent(user.id)}&is_test=eq.false&select=hotel_payout_amount,booking_id,vendor_payout_status`,
+      );
+      const liveTransactions = (transactions ?? [])
+        .filter((transaction) => paidBookingIds.has(transaction.booking_id));
+      earnedBalance = liveTransactions.reduce(
+        (sum, transaction) => sum + Number(transaction.hotel_payout_amount || 0),
+        0,
+      );
+      availableBalance = liveTransactions
+        .filter((transaction) => ['eligible', 'paid'].includes(transaction.vendor_payout_status))
+        .reduce((sum, transaction) => sum + Number(transaction.hotel_payout_amount || 0), 0);
+    }
+
+    const withdrawalRows = await supabaseAdminRequest(
+      `withdrawal_requests?requester_id=eq.${encodeURIComponent(user.id)}&status=in.(processing,paid)&select=amount`,
+    );
+    const withdrawnInSystem = (withdrawalRows ?? [])
+      .reduce((sum, withdrawal) => sum + Number(withdrawal.amount || 0), 0);
+    const paidWithdrawalRows = await supabaseAdminRequest(
+      `withdrawal_requests?requester_id=eq.${encodeURIComponent(user.id)}&status=in.(processing,paid)&select=amount`,
+    );
+    const withdrawnTotal = (paidWithdrawalRows ?? [])
+      .reduce((sum, withdrawal) => sum + Number(withdrawal.amount || 0), 0);
+
+    const methods = await supabaseAdminRequest(
+      `withdrawal_methods?owner_id=eq.${encodeURIComponent(user.id)}&select=provider,phone_number&limit=1`,
+    );
+    const method = methods?.[0] ?? null;
+    const netAvailable = Math.max(
+      0,
+      Math.round((availableBalance - withdrawnInSystem) * 100) / 100,
+    );
+
+    return res.json({
+      ok: true,
+      wallet: {
+        earned_balance: Math.round(earnedBalance * 100) / 100,
+        available_balance: netAvailable,
+        withdrawn_total: Math.round(withdrawnTotal * 100) / 100,
+        provider: method?.provider ?? null,
+        phone_number: method?.phone_number ?? null,
+      },
+    });
+  } catch (error) {
+    console.error('Unable to load wallet summary:', error);
+    return res.status(502).json({
+      ok: false,
+      error: error instanceof Error ? error.message : 'Unable to load your wallet.',
+    });
+  }
+});
+
 app.post('/api/withdrawals/execute', async (req, res) => {
   try {
     const user = await authenticateRequest(req);

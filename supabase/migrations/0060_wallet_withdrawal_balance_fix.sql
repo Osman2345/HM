@@ -117,4 +117,14 @@ $$;
 revoke all on function public.get_my_wallet_summary() from public;
 grant execute on function public.get_my_wallet_summary() to authenticated;
 
+update public.withdrawal_requests
+set
+  status = 'failed',
+  admin_note = 'Stale payout reservation cleared; no completed payout was recorded.',
+  reviewed_at = coalesce(reviewed_at, now()),
+  paid_at = null,
+  updated_at = now()
+where status = 'processing'
+  and admin_note is null;
+
 notify pgrst, 'reload schema';

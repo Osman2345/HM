@@ -2,12 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBackendPayment, verifyBackendPayment } from '@/lib/backend';
 import { supabase } from '@/lib/supabase';
 import { invalidateCached } from '@/lib/query-cache';
 import { useLanguage } from '@/i18n/LanguageProvider';
+import { createPdfDownload } from '@/lib/reporting';
+import { useAuthStore } from '@/store/auth.store';
 
 const HOLD_DURATION_MS = 15 * 60 * 1000;
 
@@ -31,6 +33,13 @@ type BookingRow = {
   created_at: string;
 };
 
+type GuestReview = {
+  id: string;
+  rating: number;
+  review: string;
+  created_at: string;
+};
+
 const prettyDate = (value: string | null) => {
   if (!value) return '—';
   const date = new Date(`${value.slice(0, 10)}T00:00:00`);
@@ -51,6 +60,7 @@ export default function BookingDetailsScreen() {
   const { t } = useLanguage();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const userId = useAuthStore((state) => state.session?.user.id ?? null);
   const params = useLocalSearchParams<{
     id: string;
     paymentReference?: string;
@@ -77,10 +87,15 @@ export default function BookingDetailsScreen() {
   );
   const [isTestPayment, setIsTestPayment] = useState(params.paymentMode === 'TEST');
   const [paymentBusy, setPaymentBusy] = useState(false);
+  const [downloadingBooking, setDownloadingBooking] = useState(false);
   const [verifyingPayment, setVerifyingPayment] = useState(
     Boolean(params.paymentReference),
   );
   const [now, setNow] = useState(0);
+  const [existingReview, setExistingReview] = useState<GuestReview | null>(null);
+  const [reviewRating, setReviewRating] = useState(0);
+  const [reviewText, setReviewText] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const loadBooking = useCallback(async () => {
     try {
@@ -101,13 +116,25 @@ export default function BookingDetailsScreen() {
           .maybeSingle();
         if (hotelError) throw hotelError;
         setHotelName(hotel?.name ?? '');
+        if (userId) {
+          const { data: reviewData, error: reviewError } = await supabase
+            .from('reviews')
+            .select('id, rating, review, created_at')
+            .eq('user_id', userId)
+            .eq('hotel_id', result.hotel_id)
+            .maybeSingle();
+          if (reviewError) throw reviewError;
+          setExistingReview(reviewData as GuestReview | null);
+        } else {
+          setExistingReview(null);
+        }
       }
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : 'Unable to load booking');
     } finally {
       setLoading(false);
     }
-  }, [bookingId]);
+  }, [bookingId, userId]);
 
   useFocusEffect(useCallback(() => {
     void loadBooking();
@@ -170,6 +197,7 @@ export default function BookingDetailsScreen() {
   const paymentFailed = ['failed', 'refunded'].includes(paymentLabel.toLowerCase());
   const bookingCancelled = booking?.booking_status?.toLowerCase() === 'cancelled';
   const bookingCheckedOut = booking?.booking_status?.toLowerCase() === 'checked_out';
+  const bookingCompleted = booking?.booking_status?.toLowerCase() === 'completed';
   const noShow = booking?.booking_status?.toLowerCase() === 'no_show';
   const bookingConfirmed = !noShow && !bookingCheckedOut && (paymentComplete || booking?.booking_status?.toLowerCase() === 'confirmed');
   const createdAt = booking ? new Date(booking.created_at).getTime() : Number.NaN;
@@ -190,6 +218,81 @@ export default function BookingDetailsScreen() {
     && !noShow
     && !holdExpired
     && !verifyingPayment;
+
+  const submitReview = async () => {
+    if (!booking?.hotel_id || !userId || submittingReview || existingReview) return;
+    if (reviewRating < 1 || reviewText.trim().length < 10) {
+      setError('Choose a rating and write at least 10 characters.');
+      return;
+    }
+    setSubmittingReview(true);
+    setError(null);
+    try {
+      const { data, error: insertError } = await supabase
+        .from('reviews')
+        .insert({
+          user_id: userId,
+          hotel_id: booking.hotel_id,
+          rating: reviewRating,
+          review: reviewText.trim(),
+        })
+        .select('id, rating, review, created_at')
+        .single();
+      if (insertError) throw insertError;
+      setExistingReview(data as GuestReview);
+      setReviewText('');
+      setReviewRating(0);
+      invalidateCached('hotel:');
+      invalidateCached('hotels:home');
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : 'Unable to submit your review.');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const downloadBookingDetails = async () => {
+    if (!booking || downloadingBooking) return;
+    setDownloadingBooking(true);
+    setError(null);
+    try {
+      const status = booking.booking_status?.replaceAll('_', ' ') ?? 'Pending';
+      const paymentMethod = booking.payment_method === 'pay_at_hotel'
+        ? 'Pay at hotel'
+        : 'Monime';
+      await createPdfDownload(
+        'SL Stay Booking Details',
+        hotelName || 'Your hotel stay',
+        [
+          ['Booking ID', booking.id],
+          ['Status', status],
+          ['Payment', booking.payment_status ?? 'pending'],
+          ['Total', `Le ${Number(booking.total_price ?? 0).toLocaleString('en-SL')}`],
+        ],
+        [{
+          title: 'Booking information',
+          headers: ['Detail', 'Information'],
+          rows: [
+            ['Hotel', hotelName || 'Your hotel stay'],
+            ['Room type', booking.room_type ?? 'Room'],
+            ['Check-in', `${prettyDate(booking.check_in)} ${booking.check_in_time?.slice(0, 5) ?? ''}`.trim()],
+            ['Check-out', `${prettyDate(booking.check_out)} ${booking.check_out_time?.slice(0, 5) ?? ''}`.trim()],
+            ['Guests', String(booking.guests ?? 1)],
+            ['Rooms', String(booking.rooms ?? 1)],
+            ['Payment method', paymentMethod],
+            ['Payment status', booking.payment_status ?? 'pending'],
+            ['Voucher', booking.voucher_code ?? 'None'],
+            ['Booked on', new Date(booking.created_at).toLocaleString('en-SL')],
+          ],
+        }],
+        `sl-stay-booking-${booking.id}.pdf`,
+      );
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : 'Unable to download booking details.');
+    } finally {
+      setDownloadingBooking(false);
+    }
+  };
 
   const startPayment = async () => {
     if (!booking || !canPay) return;
@@ -370,6 +473,71 @@ export default function BookingDetailsScreen() {
         </View>
       ) : null}
 
+      {(bookingCheckedOut || bookingCompleted) && userId ? (
+        <View style={styles.reviewCard}>
+          <Text style={styles.reviewTitle}>{existingReview ? 'Your guest review' : 'How was your stay?'}</Text>
+          <Text style={styles.reviewSubtitle}>
+            {existingReview ? 'Thank you for sharing your experience.' : 'Leave a rating and review for other guests.'}
+          </Text>
+          {existingReview ? (
+            <View style={styles.existingReview}>
+              <Text style={styles.reviewStars}>{'★'.repeat(existingReview.rating)}{'☆'.repeat(5 - existingReview.rating)}</Text>
+              <Text style={styles.existingReviewText}>{existingReview.review}</Text>
+              <Text style={styles.reviewDate}>{new Date(existingReview.created_at).toLocaleDateString('en-SL')}</Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.ratingButtons}>
+                {[1, 2, 3, 4, 5].map((rating) => (
+                  <TouchableOpacity
+                    key={rating}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${rating} stars`}
+                    style={[styles.ratingButton, reviewRating >= rating && styles.ratingButtonActive]}
+                    onPress={() => setReviewRating(rating)}
+                  >
+                    <Ionicons name={reviewRating >= rating ? 'star' : 'star-outline'} size={24} color={reviewRating >= rating ? '#F2B544' : '#94A3B8'} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                value={reviewText}
+                onChangeText={setReviewText}
+                placeholder="Tell other guests about your stay…"
+                placeholderTextColor="#94A3B8"
+                multiline
+                style={styles.reviewInput}
+                maxLength={1000}
+              />
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={[styles.reviewSubmitButton, submittingReview && styles.buttonBusy]}
+                onPress={() => void submitReview()}
+                disabled={submittingReview}
+              >
+                {submittingReview ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name="send-outline" size={17} color="#FFFFFF" />}
+                <Text style={styles.reviewSubmitText}>{submittingReview ? 'Submitting…' : 'Submit review'}</Text>
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+      ) : null}
+
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Download or print booking details"
+        style={[styles.downloadButton, downloadingBooking && styles.buttonBusy]}
+        onPress={() => void downloadBookingDetails()}
+        disabled={downloadingBooking}
+      >
+        {downloadingBooking
+          ? <ActivityIndicator color="#4B5563" />
+          : <Ionicons name="download-outline" size={19} color="#4B5563" />}
+        <Text style={styles.downloadButtonText}>
+          {downloadingBooking ? 'Preparing booking file…' : 'Download / Print booking details'}
+        </Text>
+      </TouchableOpacity>
+
       {paymentComplete || bookingConfirmed ? (
         <TouchableOpacity style={styles.primaryButton} onPress={() => router.replace('/(tabs)/bookings')}>
           <Ionicons name="receipt-outline" size={19} color="#FFFFFF" /><Text style={styles.primaryButtonText}>View my bookings</Text>
@@ -473,6 +641,8 @@ const styles = StyleSheet.create({
   primaryButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   secondaryButton: { alignItems: 'center', justifyContent: 'center', paddingVertical: 13, borderRadius: 13, borderWidth: 1, borderColor: '#C9DADD', backgroundColor: '#FFFFFF' },
   secondaryButtonText: { color: '#4B5563', fontSize: 12, fontWeight: '800' },
+  downloadButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 48, paddingVertical: 13, borderRadius: 13, borderWidth: 1, borderColor: '#C9DADD', backgroundColor: '#FFFFFF' },
+  downloadButtonText: { color: '#4B5563', fontSize: 12, fontWeight: '800' },
   notice: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', padding: 12, borderRadius: 13, backgroundColor: '#F3F4F6' },
   noticeText: { flex: 1, color: '#49616B', fontSize: 11, lineHeight: 17 },
   errorNotice: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', padding: 12, borderRadius: 13, backgroundColor: '#FEF3F2' },
@@ -480,4 +650,17 @@ const styles = StyleSheet.create({
   verifying: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   verifyingText: { color: '#64748B', fontSize: 11 },
   footerNote: { color: '#94A3B8', fontSize: 10, textAlign: 'center', paddingBottom: 4 },
+  reviewCard: { padding: 16, borderWidth: 1, borderColor: '#DCE6E7', borderRadius: 16, backgroundColor: '#FFFFFF' },
+  reviewTitle: { color: '#1F2937', fontSize: 16, fontWeight: '800' },
+  reviewSubtitle: { color: '#64748B', fontSize: 11, lineHeight: 17, marginTop: 4 },
+  ratingButtons: { flexDirection: 'row', gap: 7, marginTop: 14 },
+  ratingButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: '#F3F4F6' },
+  ratingButtonActive: { backgroundColor: '#FFF7E4' },
+  reviewInput: { minHeight: 92, marginTop: 12, padding: 12, borderWidth: 1, borderColor: '#DCE6E7', borderRadius: 12, backgroundColor: '#F8FAFC', color: '#1F2937', fontSize: 12, textAlignVertical: 'top' },
+  reviewSubmitButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12, borderRadius: 11, backgroundColor: '#4B5563' },
+  reviewSubmitText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  existingReview: { marginTop: 14, padding: 13, borderRadius: 12, backgroundColor: '#F8FAFC' },
+  reviewStars: { color: '#F2B544', fontSize: 18, letterSpacing: 2 },
+  existingReviewText: { color: '#374151', fontSize: 12, lineHeight: 18, marginTop: 8 },
+  reviewDate: { color: '#94A3B8', fontSize: 9, marginTop: 8 },
 });

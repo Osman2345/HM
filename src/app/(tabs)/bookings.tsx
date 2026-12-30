@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { getCached, invalidateCached, loadCached } from '@/lib/query-cache';
 import { archiveRecords, loadArchivedRecordIds } from '@/lib/record-archive';
 import { confirmDestructiveAction } from '@/lib/confirm-destructive-action';
+import { createPdfDownload } from '@/lib/reporting';
 
 type BookingRow = {
   id: string;
@@ -32,6 +33,23 @@ type BookingRow = {
   check_out_time: string | null;
   created_at: string;
   hotels: { name: string; city: string } | null;
+};
+
+type BookingDetailRow = {
+  id: string;
+  booking_status: string;
+  payment_status: string;
+  payment_method: 'monime' | 'pay_at_hotel';
+  voucher_code: string | null;
+  total_price: number;
+  room_type: string | null;
+  check_in: string;
+  check_in_time: string | null;
+  check_out: string;
+  check_out_time: string | null;
+  guests: number | null;
+  rooms: number | null;
+  created_at: string;
 };
 
 type TabName = 'active' | 'past' | 'cancelled';
@@ -55,6 +73,15 @@ const formatMoney = (value: number) =>
     currency: 'SLE',
     maximumFractionDigits: 0,
   }).format(Number(value) || 0);
+
+const formatDateTime = (value: string) =>
+  new Date(value).toLocaleString('en-SL', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
 const isPastDate = (value: string) => {
   const today = new Date();
@@ -81,6 +108,7 @@ export default function BookingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>('active');
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [archivingCancelled, setArchivingCancelled] = useState(false);
 
   const loadBookings = useCallback(async (pull = false) => {
@@ -205,6 +233,60 @@ export default function BookingsScreen() {
         })();
       },
     );
+  };
+
+  const downloadBooking = async (booking: BookingRow) => {
+    setDownloadingId(booking.id);
+    setError(null);
+    try {
+      const { data, error: fetchError } = await supabase
+        .from('bookings')
+        .select('id, booking_status, payment_status, payment_method, voucher_code, total_price, room_type, check_in, check_in_time, check_out, check_out_time, guests, rooms, created_at')
+        .eq('id', booking.id)
+        .maybeSingle();
+      if (fetchError) throw fetchError;
+      const detail = data as BookingDetailRow | null;
+      if (!detail) throw new Error('Booking details were not found.');
+
+      const checkInTime = detail.check_in_time?.slice(0, 5) ?? '';
+      const checkOutTime = detail.check_out_time?.slice(0, 5) ?? '';
+      const paymentMethod = detail.payment_method === 'pay_at_hotel'
+        ? 'Pay at hotel'
+        : 'Monime';
+
+      await createPdfDownload(
+        'SL Stay Booking Details',
+        booking.hotels?.name ?? 'Your hotel stay',
+        [
+          ['Booking ID', detail.id],
+          ['Status', detail.booking_status.replaceAll('_', ' ')],
+          ['Payment', detail.payment_status],
+          ['Total', formatMoney(detail.total_price)],
+        ],
+        [{
+          title: 'Booking information',
+          headers: ['Detail', 'Information'],
+          rows: [
+            ['Hotel', booking.hotels?.name ?? 'Your hotel stay'],
+            ['Location', booking.hotels?.city ?? 'Sierra Leone'],
+            ['Room type', detail.room_type ?? 'Room'],
+            ['Check-in', `${formatDate(detail.check_in)} ${checkInTime}`.trim()],
+            ['Check-out', `${formatDate(detail.check_out)} ${checkOutTime}`.trim()],
+            ['Guests', String(detail.guests ?? 1)],
+            ['Rooms', String(detail.rooms ?? 1)],
+            ['Payment method', paymentMethod],
+            ['Payment status', detail.payment_status],
+            ['Voucher', detail.voucher_code ?? 'None'],
+            ['Booked on', formatDateTime(detail.created_at)],
+          ],
+        }],
+        `sl-stay-booking-${booking.id}.pdf`,
+      );
+    } catch (caughtError) {
+      setError(getErrorMessage(caughtError, 'Unable to download this booking.'));
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const visibleBookings = bookings.filter((booking) => {
@@ -432,24 +514,42 @@ export default function BookingsScreen() {
                       <Ionicons name="chevron-forward" size={17} color="#9AA8AD" />
                     </TouchableOpacity>
                   </Link>
-                  {cancellable ? (
+                  <View style={styles.cardActions}>
                     <TouchableOpacity
                       accessibilityRole="button"
-                      accessibilityLabel={`Cancel booking at ${booking.hotels?.name ?? 'this hotel'}`}
-                      style={styles.cancelButton}
-                      onPress={() => cancelBooking(booking)}
-                      disabled={cancellingId === booking.id}
+                      accessibilityLabel={`Download booking details for ${booking.hotels?.name ?? 'this hotel'}`}
+                      style={[styles.downloadButton, cancellable && styles.downloadButtonWithCancel]}
+                      onPress={() => void downloadBooking(booking)}
+                      disabled={downloadingId === booking.id}
                     >
                       <Ionicons
-                        name={cancellingId === booking.id ? 'hourglass-outline' : 'close-circle-outline'}
+                        name={downloadingId === booking.id ? 'hourglass-outline' : 'download-outline'}
                         size={16}
-                        color="#B42318"
+                        color="#4B5563"
                       />
-                      <Text style={styles.cancelButtonText}>
-                        {cancellingId === booking.id ? 'Cancelling…' : 'Cancel booking'}
+                      <Text style={styles.downloadButtonText}>
+                        {downloadingId === booking.id ? 'Preparing…' : 'Download / Print'}
                       </Text>
                     </TouchableOpacity>
-                  ) : null}
+                    {cancellable ? (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={`Cancel booking at ${booking.hotels?.name ?? 'this hotel'}`}
+                        style={styles.cancelButton}
+                        onPress={() => cancelBooking(booking)}
+                        disabled={cancellingId === booking.id}
+                      >
+                        <Ionicons
+                          name={cancellingId === booking.id ? 'hourglass-outline' : 'close-circle-outline'}
+                          size={16}
+                          color="#B42318"
+                        />
+                        <Text style={styles.cancelButtonText}>
+                          {cancellingId === booking.id ? 'Cancelling…' : 'Cancel booking'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
                 </View>
               );
             })}
@@ -751,16 +851,38 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     minHeight: 40,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderTopWidth: 1,
-    borderTopColor: '#F1E5E4',
     backgroundColor: '#FFFAFA',
   },
   cancelButtonText: {
     color: '#B42318',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  cardActions: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+  },
+  downloadButton: {
+    minHeight: 40,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F8FAFC',
+  },
+  downloadButtonWithCancel: {
+    borderRightWidth: 1,
+    borderRightColor: '#E5E7EB',
+  },
+  downloadButtonText: {
+    color: '#4B5563',
     fontSize: 11,
     fontWeight: '800',
   },

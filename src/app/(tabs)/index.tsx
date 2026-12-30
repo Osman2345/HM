@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Animated, Image, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import { loadCached } from '@/lib/query-cache';
 import { useAuthStore } from '@/store/auth.store';
@@ -17,6 +17,7 @@ type HotelRow = {
   longitude: number | null;
   rating: number | null;
   cover_image: string | null;
+  images: string[] | null;
   description: string | null;
   rooms: { price_per_night?: number | string }[] | null;
 };
@@ -30,16 +31,19 @@ export default function HomeScreen() {
   const desktopWeb = Platform.OS === 'web' && width >= 769;
   const session = useAuthStore((state: { session: { user: { id: string } } | null }) => state.session);
   const [hotels, setHotels] = useState<HotelRow[]>([]);
+  const [heroPhotos, setHeroPhotos] = useState<string[]>([]);
   const [destination, setDestination] = useState('');
   const [unreadNotificationCount, setUnreadNotificationCount] = useState({ userId: null as string | null, count: 0 });
   const unreadNotifications = session?.user?.id === unreadNotificationCount.userId ? unreadNotificationCount.count : 0;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [heroPhotoIndex, setHeroPhotoIndex] = useState(0);
+  const [heroOpacity] = useState(() => new Animated.Value(1));
 
   const fetchHotels = useCallback(async () => {
     const baseQuery = async () => supabase
       .from('hotels')
-      .select('id, name, city, rating, cover_image, description, rooms')
+      .select('id, name, city, rating, cover_image, images, description, rooms')
       .eq('approval_status', 'approved')
       .limit(6);
 
@@ -50,13 +54,51 @@ export default function HomeScreen() {
     } catch {
       const { data: rows, error: fallbackError } = await supabase
         .from('hotels')
-        .select('id, name, city, rating, cover_image, description, rooms')
+        .select('id, name, city, rating, cover_image, images, description, rooms')
         .limit(6);
 
       if (fallbackError) throw fallbackError;
       return (rows ?? []) as HotelRow[];
     }
   }, []);
+
+  const fetchHeroPhotos = useCallback(async () => {
+    const baseQuery = async () => supabase
+      .from('hotels')
+      .select('cover_image, images')
+      .eq('approval_status', 'approved');
+
+    try {
+      const { data: rows, error: fetchError } = await baseQuery();
+      if (fetchError) throw fetchError;
+      return (rows ?? []) as Pick<HotelRow, 'cover_image' | 'images'>[];
+    } catch {
+      const { data: rows, error: fallbackError } = await supabase
+        .from('hotels')
+        .select('cover_image, images');
+      if (fallbackError) throw fallbackError;
+      return (rows ?? []) as Pick<HotelRow, 'cover_image' | 'images'>[];
+    }
+  }, []);
+
+  useEffect(() => {
+    if (heroPhotos.length <= 1) return;
+    const interval = setInterval(() => {
+      Animated.timing(heroOpacity, {
+        toValue: 0,
+        duration: 350,
+        useNativeDriver: true,
+      }).start(() => {
+        setHeroPhotoIndex((current) => (current + 1) % heroPhotos.length);
+        Animated.timing(heroOpacity, {
+          toValue: 1,
+          duration: 650,
+          useNativeDriver: true,
+        }).start();
+      });
+    }, 4500);
+    return () => clearInterval(interval);
+  }, [heroOpacity, heroPhotos.length]);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -84,6 +126,30 @@ export default function HomeScreen() {
       active = false;
     };
   }, [fetchHotels]));
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const loadHeroPhotos = async () => {
+      try {
+        const rows = await loadCached('hotels:hero-images', fetchHeroPhotos, 15000, true);
+        const photos = rows.flatMap((hotel) => [
+          hotel.cover_image,
+          ...(hotel.images ?? []),
+        ]);
+        if (active) {
+          setHeroPhotos([...new Set(photos.filter((image): image is string =>
+            typeof image === 'string' && image.trim().length > 0,
+          ))]);
+        }
+      } catch {
+        if (active) setHeroPhotos([]);
+      }
+    };
+    void loadHeroPhotos();
+    return () => {
+      active = false;
+    };
+  }, [fetchHeroPhotos]));
 
 
   const retryHotels = async () => {
@@ -187,7 +253,7 @@ export default function HomeScreen() {
             </View>
             <View style={styles.ratingBadge}>
               <Ionicons name="star" size={13} color="#F2B544" />
-              <Text style={styles.ratingText}>{hotel.rating ?? 'New'}</Text>
+              <Text style={styles.ratingText}>{hotel.rating && hotel.rating > 0 ? Number(hotel.rating).toFixed(1) : 'New'}</Text>
             </View>
           </View>
           <View style={styles.hotelDetails}>
@@ -273,40 +339,55 @@ export default function HomeScreen() {
       ) : null}
 
       <View style={[styles.hero, desktopWeb && styles.heroDesktop]}>
+        {heroPhotos.length > 0 ? (
+          <Animated.View
+            style={[styles.heroPhotoLayer, { opacity: heroOpacity }]}
+            pointerEvents="none"
+          >
+            <Image
+              key={heroPhotos[heroPhotoIndex] ?? heroPhotos[0]}
+              source={{ uri: heroPhotos[heroPhotoIndex] ?? heroPhotos[0] }}
+              style={styles.heroPhoto}
+              resizeMode="cover"
+            />
+          </Animated.View>
+        ) : null}
+        <View style={styles.heroPhotoOverlay} pointerEvents="none" />
         <View style={styles.heroLanguage}>
           <LanguageSelector />
         </View>
-        <View style={styles.heroOrb} />
-        <View style={styles.heroEyebrow}>
-          <View style={styles.heroEyebrowLine} />
-          <Text style={styles.heroEyebrowText}>THE BEST OF SIERRA LEONE</Text>
-        </View>
-        <Text style={[styles.heroTitle, desktopWeb && styles.heroTitleDesktop]}>A stay that feels{'\n'}like <Text style={styles.heroTitleAccent}>your own.</Text></Text>
-        <Text style={styles.heroSubtitle}>Find a lovely place to stay, wherever the road takes you.</Text>
-
-        <View style={[styles.searchPanel, desktopWeb && styles.searchPanelDesktop]}>
-          <View style={styles.searchInputRow}>
-            <Ionicons name="location-outline" size={21} color="#4B5563" />
-            <TextInput
-              value={destination}
-              onChangeText={setDestination}
-              onSubmitEditing={() => searchFor(destination)}
-              returnKeyType="search"
-              placeholder={t('Where do you want to stay?')}
-              placeholderTextColor="#8695A3"
-              style={styles.searchInput}
-              accessibilityLabel={t('Search Hotel')}
-            />
-            {destination.length > 0 ? (
-              <TouchableOpacity onPress={() => setDestination('')} accessibilityLabel="Clear destination">
-                <Ionicons name="close-circle" size={19} color="#99A6B1" />
-              </TouchableOpacity>
-            ) : null}
+        <View style={styles.heroContent}>
+          <View style={styles.heroEyebrow}>
+            <View style={styles.heroEyebrowLine} />
+            <Text style={styles.heroEyebrowText}>THE BEST OF SIERRA LEONE</Text>
           </View>
-          <TouchableOpacity style={styles.searchButton} onPress={() => searchFor(destination)} activeOpacity={0.85}>
-            <Ionicons name="search" size={19} color="#FFFFFF" />
-            <Text style={styles.searchButtonText}>Find a stay</Text>
-          </TouchableOpacity>
+          <Text style={[styles.heroTitle, desktopWeb && styles.heroTitleDesktop]}>A stay that feels{'\n'}like <Text style={styles.heroTitleAccent}>your own.</Text></Text>
+          <Text style={styles.heroSubtitle}>Find a lovely place to stay, wherever the road takes you.</Text>
+
+          <View style={[styles.searchPanel, desktopWeb && styles.searchPanelDesktop]}>
+            <View style={styles.searchInputRow}>
+              <Ionicons name="location-outline" size={21} color="#4B5563" />
+              <TextInput
+                value={destination}
+                onChangeText={setDestination}
+                onSubmitEditing={() => searchFor(destination)}
+                returnKeyType="search"
+                placeholder={t('Where do you want to stay?')}
+                placeholderTextColor="#8695A3"
+                style={styles.searchInput}
+                accessibilityLabel={t('Search Hotel')}
+              />
+              {destination.length > 0 ? (
+                <TouchableOpacity onPress={() => setDestination('')} accessibilityLabel="Clear destination">
+                  <Ionicons name="close-circle" size={19} color="#99A6B1" />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            <TouchableOpacity style={styles.searchButton} onPress={() => searchFor(destination)} activeOpacity={0.85}>
+              <Ionicons name="search" size={19} color="#FFFFFF" />
+              <Text style={styles.searchButtonText}>Find a stay</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 
@@ -492,20 +573,35 @@ const styles = StyleSheet.create({
     right: 12,
     zIndex: 2,
   },
+  heroContent: {
+    position: 'relative',
+    zIndex: 2,
+  },
   heroDesktop: {
     paddingHorizontal: 56,
     paddingTop: 44,
     paddingBottom: 36,
   },
-  heroOrb: {
+  heroPhotoLayer: {
     position: 'absolute',
-    right: -68,
-    top: -97,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-    backgroundColor: '#374151',
-    opacity: 0.56,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 0,
+  },
+  heroPhoto: {
+    width: '100%',
+    height: '100%',
+  },
+  heroPhotoOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1,
+    backgroundColor: 'rgba(17, 24, 39, 0.58)',
   },
   heroEyebrow: {
     flexDirection: 'row',

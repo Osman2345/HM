@@ -35,6 +35,13 @@ type HotelRow = {
   longitude: number | null;
 };
 
+type GuestReview = {
+  id: string;
+  rating: number;
+  review: string;
+  created_at: string;
+};
+
 export default function HotelDetailsScreen() {
   const { language, t } = useLanguage();
   const router = useRouter();
@@ -48,6 +55,7 @@ export default function HotelDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [favorite, setFavorite] = useState(false);
+  const [guestReviews, setGuestReviews] = useState<GuestReview[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [gallery, setGallery] = useState<{ title: string; images: string[]; index: number } | null>(null);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -61,6 +69,10 @@ export default function HotelDetailsScreen() {
   const [heroTranslateX] = useState(() => new Animated.Value(0));
   const hotelPhotos = useMemo(() => [...new Set([hotel?.cover_image, ...(hotel?.images ?? [])]
     .filter((image): image is string => typeof image === 'string' && image.trim().length > 0))], [hotel?.cover_image, hotel?.images]);
+  const guestReviewCount = guestReviews.length;
+  const guestReviewAverage = guestReviewCount > 0
+    ? guestReviews.reduce((sum, review) => sum + review.rating, 0) / guestReviewCount
+    : Number(hotel?.rating ?? 0);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -98,6 +110,18 @@ export default function HotelDetailsScreen() {
         heroIndexRef.current = 0;
         setHeroIndex(0);
         setHotel(data);
+
+        if (data) {
+          const { data: reviewRows, error: reviewError } = await supabase
+            .from('reviews')
+            .select('id, rating, review, created_at')
+            .eq('hotel_id', data.id)
+            .order('created_at', { ascending: false });
+          if (reviewError) throw reviewError;
+          if (active) setGuestReviews((reviewRows ?? []) as GuestReview[]);
+        } else {
+          setGuestReviews([]);
+        }
 
         if (userId && data) {
           void loadCached(`favorite:${userId}:${data.id}`, async () => {
@@ -322,7 +346,7 @@ export default function HotelDetailsScreen() {
 
         <View style={[styles.hotelHeadingRow, desktopWeb && styles.hotelHeadingRowWeb]}>
           <View style={styles.hotelHeadingCopy}>
-            <Text style={styles.stars}>{hotel.rating ? '★'.repeat(Math.max(1, Math.min(5, Math.round(hotel.rating)))) : t('New listing').toUpperCase()}</Text>
+            <Text style={styles.stars}>{guestReviewAverage > 0 ? '★'.repeat(Math.max(1, Math.min(5, Math.round(guestReviewAverage)))) : t('New listing').toUpperCase()}</Text>
             <Text style={styles.name}>{hotel.name}</Text>
             <View style={styles.locationRow}>
               <Ionicons name="location" size={16} color="#4B5563" />
@@ -444,16 +468,16 @@ export default function HotelDetailsScreen() {
             <View style={styles.ratingCard}>
               <View style={styles.ratingCardTop}>
                 <View>
-                  <Text style={styles.ratingCardLabel}>{hotel.review_count ? 'Guest rating' : 'New listing'}</Text>
-                  <Text style={styles.ratingReviewCount}>{hotel.review_count ? `${hotel.review_count} ${t('verified reviews')}` : t('Be among the first to stay')}</Text>
+                  <Text style={styles.ratingCardLabel}>{guestReviewCount ? 'Guest rating' : 'New listing'}</Text>
+                  <Text style={styles.ratingReviewCount}>{guestReviewCount ? `${guestReviewCount} ${t('verified reviews')}` : t('Be among the first to stay')}</Text>
                 </View>
-                <View style={styles.ratingBadge}><Text style={styles.ratingBadgeText}>{hotel.review_count ? Number(hotel.rating ?? 0).toFixed(1) : 'NEW'}</Text></View>
+                <View style={styles.ratingBadge}><Text style={styles.ratingBadgeText}>{guestReviewCount ? guestReviewAverage.toFixed(1) : 'NEW'}</Text></View>
               </View>
               <Text style={styles.ratingCardCopy}>
-                {hotel.review_count ? 'See what guests rated this stay.' : 'Guest ratings will appear here after the first completed stays.'}
+                {guestReviewCount ? 'See what guests rated this stay.' : 'Guest ratings will appear here after the first completed stays.'}
               </Text>
               <TouchableOpacity onPress={() => scrollToSection('reviews')} accessibilityRole="button">
-                <Text style={styles.inlineMapLink}>{hotel.review_count ? t('Read guest reviews') : t('Guest reviews')}</Text>
+                <Text style={styles.inlineMapLink}>{guestReviewCount ? t('Read guest reviews') : t('Guest reviews')}</Text>
               </TouchableOpacity>
             </View>
             <View style={styles.locationCard}>
@@ -591,15 +615,29 @@ export default function HotelDetailsScreen() {
             <View style={styles.sectionHeadingRow}>
               <View>
                 <Text style={styles.sectionTitle}>Guest reviews</Text>
-                <Text style={styles.sectionSubheading}>{hotel.review_count ? `${hotel.review_count} reviews from completed stays` : 'No guest reviews yet'}</Text>
+                <Text style={styles.sectionSubheading}>{guestReviewCount ? `${guestReviewCount} reviews from completed stays` : 'No guest reviews yet'}</Text>
               </View>
               <View style={styles.reviewScore}>
-                <Text style={styles.reviewScoreValue}>{hotel.review_count ? Number(hotel.rating ?? 0).toFixed(1) : 'NEW'}</Text>
+                <Text style={styles.reviewScoreValue}>{guestReviewCount ? guestReviewAverage.toFixed(1) : 'NEW'}</Text>
               </View>
             </View>
             <Text style={styles.description}>
-              {hotel.review_count ? 'The score is based on guest ratings for this property.' : 'Once guests complete their stays and leave ratings, the overall score will appear here.'}
+              {guestReviewCount ? 'The score is based on guest ratings for this property.' : 'Once guests complete their stays and leave ratings, the overall score will appear here.'}
             </Text>
+            {guestReviews.length > 0 ? (
+              <View style={styles.reviewList}>
+                {guestReviews.map((review) => (
+                  <View key={review.id} style={styles.guestReviewCard}>
+                    <View style={styles.guestReviewHeader}>
+                      <Text style={styles.guestReviewName}>Verified guest</Text>
+                      <Text style={styles.guestReviewDate}>{new Date(review.created_at).toLocaleDateString('en-SL')}</Text>
+                    </View>
+                    <Text style={styles.guestReviewStars}>{'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</Text>
+                    <Text style={styles.guestReviewText}>{review.review}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
         </View>
 
@@ -1190,6 +1228,44 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
+  },
+  reviewList: {
+    gap: 10,
+    marginTop: 16,
+  },
+  guestReviewCard: {
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 13,
+    backgroundColor: '#F8FAFC',
+  },
+  guestReviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  guestReviewName: {
+    color: '#374151',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  guestReviewDate: {
+    color: '#94A3B8',
+    fontSize: 9,
+  },
+  guestReviewStars: {
+    color: '#F2B544',
+    fontSize: 15,
+    letterSpacing: 1,
+    marginTop: 7,
+  },
+  guestReviewText: {
+    color: '#475569',
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 7,
   },
   locationPill: {
     alignSelf: 'flex-start',

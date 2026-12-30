@@ -335,17 +335,32 @@ const getRecommendations = async (query, userLanguage = 'en') => {
     found: (count) => `I found ${count} hotel${count === 1 ? '' : 's'} matching your request.`,
     none: 'No hotel matches your description.',
   };
+  const isProvideRequest = /\bprovide\b/i.test(query);
+  const noListedFeatureCopy = {
+    en: 'No hotel is currently listed with that feature.',
+    fr: 'Aucun hôtel n’est actuellement répertorié avec cette fonctionnalité.',
+    es: 'Ningún hotel está actualmente registrado con esa característica.',
+  }[userLanguage] || 'No hotel is currently listed with that feature.';
+  const provideCopy = (count) => {
+    if (count === 1) {
+      return { en: 'This hotel', fr: 'Cet hôtel', es: 'Este hotel' }[userLanguage] || 'This hotel';
+    }
+    return { en: 'These hotels', fr: 'Ces hôtels', es: 'Estos hoteles' }[userLanguage] || 'These hotels';
+  };
+  const matchingCopy = (count) => isProvideRequest
+    ? provideCopy(count)
+    : fallbackCopy.found(count);
   const fallbackAnswer = roomComparisonAnswer
     || (fallbackMatches.length
-      ? fallbackCopy.found(fallbackMatches.length)
-      : fallbackCopy.none);
+      ? matchingCopy(fallbackMatches.length)
+      : noListedFeatureCopy);
 
   if (!isConfigured) {
     return {
       query,
       recommendations: fallbackMatches.map((hotel) => ({ hotel })),
       answer: fallbackAnswer,
-      message: fallbackMatches.length ? null : fallbackCopy.none,
+      message: fallbackMatches.length ? null : noListedFeatureCopy,
     };
   }
 
@@ -381,12 +396,15 @@ Return only a JSON object with location (string or null), minPrice (number or nu
     if (!content) throw new Error('Groq returned an empty recommendation response.');
     const intent = mergeQueryConstraints(parseIntent(content), query);
     const matchingHotels = filterHotelsStrictly(hotels, intent);
+    const matchingAnswer = matchingHotels.length
+      ? matchingCopy(matchingHotels.length)
+      : noListedFeatureCopy;
 
     return {
       query,
       recommendations: matchingHotels.map((hotel) => ({ hotel })),
-      answer: roomComparisonAnswer || intent.answer || fallbackCopy.none,
-      message: matchingHotels.length ? null : fallbackCopy.none,
+      answer: roomComparisonAnswer || intent.answer || matchingAnswer,
+      message: matchingHotels.length ? null : noListedFeatureCopy,
     };
   } catch (error) {
     console.warn('AI provider unavailable; using hotel database search fallback.', error?.message || error);
@@ -394,7 +412,7 @@ Return only a JSON object with location (string or null), minPrice (number or nu
       query,
       recommendations: fallbackMatches.map((hotel) => ({ hotel })),
       answer: fallbackAnswer,
-      message: fallbackMatches.length ? null : fallbackCopy.none,
+      message: fallbackMatches.length ? null : noListedFeatureCopy,
     };
   }
 };

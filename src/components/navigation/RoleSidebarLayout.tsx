@@ -82,6 +82,8 @@ function RoleSidebarLayout({ brand, description, items, showSignOut = false }: R
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const signOut = useAuthStore((state) => state.signOut);
+  const session = useAuthStore((state) => state.session);
+  const loading = useAuthStore((state) => state.loading);
   const userId = useAuthStore((state) => state.session?.user.id ?? null);
   const role = useAuthStore((state) => state.role);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -90,6 +92,12 @@ function RoleSidebarLayout({ brand, description, items, showSignOut = false }: R
   const activeItem = items.find((item) => pathname.endsWith(item.href.toString().split('/').pop() ?? ''));
   const pageTitle = activeItem?.label ?? 'Dashboard';
   const showWallet = description === 'ADMINISTRATION' || description === 'PARTNER PORTAL';
+
+  useEffect(() => {
+    if (!loading && !session) {
+      router.replace('/(tabs)');
+    }
+  }, [loading, router, session]);
 
   useEffect(() => {
     let active = true;
@@ -117,7 +125,7 @@ function RoleSidebarLayout({ brand, description, items, showSignOut = false }: R
 
     try {
       await signOut();
-      router.replace('/login');
+      router.replace('/(tabs)');
     } catch (caughtError) {
       setSignOutError(caughtError instanceof Error ? caughtError.message : 'Unable to sign out.');
     } finally {

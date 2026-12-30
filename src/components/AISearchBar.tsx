@@ -76,11 +76,21 @@ export default function AISearchBar({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: query.trim(), userLanguage: language }),
       });
+      const recommendations = (response.recommendations ?? []).map(({ hotel }) => hotel);
       onSearchStateChange({
         loading: false,
-        results: (response.recommendations ?? []).map(({ hotel }) => hotel),
+        results: recommendations,
       });
-      setMessage(response.answer || response.message || null);
+      const isProvideRequest = /\bprovide\b/i.test(query);
+      if (isProvideRequest) {
+        setMessage(recommendations.length === 1
+          ? 'This hotel'
+          : recommendations.length > 1
+            ? 'These hotels'
+            : 'No hotel is currently listed with that feature.');
+      } else {
+        setMessage(response.answer || response.message || null);
+      }
     } catch (error) {
       onSearchStateChange({ loading: false, results: [], error: true });
       setMessage(error instanceof Error && (

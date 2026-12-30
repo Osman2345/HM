@@ -187,7 +187,7 @@ export default function ProfileScreen() {
     setSigningOut(true);
     try {
       await signOut();
-      router.replace('/login');
+      router.replace('/(tabs)');
     } catch (caughtError) {
       setSignOutError(caughtError instanceof Error ? caughtError.message : 'Unable to sign out.');
     } finally {

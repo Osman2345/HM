@@ -99,3 +99,69 @@ export async function createPdfAndShare(
   }
   await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: '.pdf' });
 }
+
+export async function createPdfDownload(
+  title: string,
+  subtitle: string,
+  metrics: readonly (readonly [string, string | number])[],
+  sections: readonly ReportSection[],
+  filename: string,
+) {
+  if (Platform.OS !== 'web') {
+    await createPdfAndShare(title, subtitle, metrics, sections);
+    return;
+  }
+
+  const { jsPDF } = await import('jspdf');
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 42;
+  const contentWidth = pageWidth - margin * 2;
+  let y = margin;
+
+  const ensureSpace = (height: number) => {
+    if (y + height <= pageHeight - margin) return;
+    pdf.addPage();
+    y = margin;
+  };
+
+  const writeText = (text: string, size: number, fontStyle: 'normal' | 'bold', color: [number, number, number]) => {
+    pdf.setFont('helvetica', fontStyle);
+    pdf.setFontSize(size);
+    pdf.setTextColor(...color);
+    const lines = pdf.splitTextToSize(text, contentWidth) as string[];
+    ensureSpace(lines.length * (size + 4));
+    pdf.text(lines, margin, y);
+    y += lines.length * (size + 4);
+  };
+
+  writeText(title, 20, 'bold', [31, 41, 55]);
+  y += 4;
+  writeText(subtitle, 11, 'normal', [100, 116, 139]);
+  y += 14;
+
+  metrics.forEach(([label, value]) => {
+    writeText(label.toUpperCase(), 8, 'bold', [148, 163, 184]);
+    writeText(String(value), 12, 'bold', [31, 41, 55]);
+    y += 8;
+  });
+
+  sections.forEach(({ title: sectionTitle, headers, rows }) => {
+    y += 10;
+    writeText(sectionTitle, 14, 'bold', [31, 41, 55]);
+    y += 8;
+    rows.forEach((row) => {
+      const label = String(row[0] ?? '');
+      const value = String(row[1] ?? '');
+      writeText(label.toUpperCase(), 8, 'bold', [148, 163, 184]);
+      writeText(value, 11, 'normal', [55, 65, 81]);
+      y += 8;
+    });
+    if (headers.length > 0) {
+      y += 4;
+    }
+  });
+
+  pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+}
